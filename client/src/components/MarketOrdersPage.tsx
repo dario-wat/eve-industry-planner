@@ -91,7 +91,10 @@ function OrderTotals({ orders }: { orders: MarketOrdersRes | undefined }) {
     <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
       <Stat
         label="Outbid"
-        value={outbid === undefined ? '…' : formatNumber(outbid)}
+        value={orders === undefined || outbid === undefined
+          ? '…'
+          : `${formatNumber(outbid)} / ${formatNumber(orders.length)}`
+            + (orders.length > 0 ? ` (${Math.round((outbid / orders.length) * 100)}%)` : '')}
         color={outbid ? 'warning.main' : 'success.main'}
         tooltip="Your orders with a better price ahead of them at the sell station"
       />
