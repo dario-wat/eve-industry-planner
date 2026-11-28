@@ -205,8 +205,8 @@ function columns(priceColor: string): GridColDef<Order>[] {
     {
       field: 'name',
       headerName: 'Item',
-      flex: 1,
-      minWidth: 260,
+      flex: 2,
+      minWidth: 220,
       renderCell: params =>
         <EveIconAndName
           typeId={params.row.typeId}
@@ -279,7 +279,8 @@ function columns(priceColor: string): GridColDef<Order>[] {
     {
       field: 'locationName',
       headerName: 'Location',
-      width: 180,
+      flex: 1,
+      minWidth: 120,
       renderCell: params =>
         <Box component="span" sx={secondary}>
           {params.row.locationName ?? `Location ${params.row.locationId}`}
