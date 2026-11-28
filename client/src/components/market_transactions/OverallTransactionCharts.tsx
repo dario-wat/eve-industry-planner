@@ -1,172 +1,163 @@
-import { useMemo } from "react";
-import { FeesAndTaxesRes, WalletTransactionsRes } from "@internal/shared";
-import { Box, CircularProgress, Typography, useTheme } from "@mui/material";
-import type { EChartsCoreOption } from "echarts/core";
-import useAxios from "axios-hooks";
-import { eachDayOfInterval, format, isAfter, isBefore } from "date-fns";
-import { sum } from "mathjs";
-import { groupBy } from "underscore";
-import { formatIsk } from "common/format";
-import EChart from "components/util/EChart";
-import ChartPanel from "./ChartPanel";
-import { useMarketTransactionsStore } from "./marketTransactionsStore";
+import { useMemo } from 'react';
+import { TransactionsPageRes } from '@internal/shared';
+import Box from '@mui/material/Box';
+import Typography from '@mui/material/Typography';
+import { Theme, useTheme } from '@mui/material/styles';
+import type { EChartsCoreOption } from 'echarts/core';
+import { eachDayOfInterval, format, startOfDay } from 'date-fns';
+import { formatIsk } from 'common/format';
+import EChart from 'components/util/EChart';
+import ChartPanel from './ChartPanel';
+import { FEE_LABELS, Transaction } from './transactionAggregate';
 
 // Same plot box on both charts so a date sits at the same horizontal position.
-const GRID = { left: 72, right: 16, top: 36, bottom: 28 };
+const GRID = { left: 72, right: 72, top: 36, bottom: 28 };
+
+type Series = {
+  name: string;
+  color: string;
+  data: (number | null)[];
+  kind: 'bar' | 'line';
+  stack?: string;
+};
 
 export default function OverallTransactionCharts(props: {
-  data: WalletTransactionsRes,
+  transactions: Transaction[];
+  journalFees: TransactionsPageRes['fees'];
+  searching: boolean;
+  startDate: Date | null;
+  endDate: Date | null;
 }) {
   const theme = useTheme();
-  const { startDate, endDate } = useMarketTransactionsStore();
-  const [{ data: feesData, loading: feesLoading }] = useAxios<FeesAndTaxesRes>('/fees_and_taxes');
+  const { transactions, journalFees, searching, startDate, endDate } = props;
 
-  const salesByDay = useMemo(() => {
-    const sells = props.data.filter(transaction => !transaction.isBuy);
-    return sumByDay(sells, transaction => transaction.quantity * transaction.unitPrice);
-  }, [props.data]);
+  const days = useMemo(
+    () => dayKeys(transactions, journalFees, startDate, endDate),
+    [transactions, journalFees, startDate, endDate],
+  );
 
-  const feesByDay = useMemo(() => {
-    const filtered = (feesData ?? []).filter(entry =>
-      isBefore(new Date(entry.date), endDate)
-      && isAfter(new Date(entry.date), startDate)
-    );
-    return {
-      brokerFees: sumByDay(
-        filtered.filter(entry => entry.type === 'brokers_fee'),
-        entry => entry.amount,
-      ),
-      transactionTaxes: sumByDay(
-        filtered.filter(entry => entry.type === 'transaction_tax'),
-        entry => entry.amount,
-      ),
-    };
-  }, [feesData, startDate, endDate]);
-
-  const dates = useMemo(() => sharedDayKeys([
-    ...mapKeys(salesByDay),
-    ...mapKeys(feesByDay.brokerFees),
-    ...mapKeys(feesByDay.transactionTaxes),
-  ]), [salesByDay, feesByDay]);
-
-  const salesOption = useMemo(() => barOption(theme, dates, [{
-    name: 'Sales',
-    color: theme.palette.success.main,
-    data: dates.map(date => salesByDay.get(date) ?? null),
-  }], { min: 0 }), [theme, dates, salesByDay]);
-
-  const feesOption = useMemo(() => {
-    const brokerFees = dates.map(date => feesByDay.brokerFees.get(date) ?? null);
-    const transactionTaxes = dates.map(date => feesByDay.transactionTaxes.get(date) ?? null);
-    return barOption(theme, dates, [
+  const tradingOption = useMemo(() => {
+    const sales = sumByDay(transactions.filter(t => !t.isBuy), t => t.quantity * t.unitPrice);
+    const purchases = sumByDay(transactions.filter(t => t.isBuy), t => t.quantity * t.unitPrice);
+    const netProfit = sumByDay(transactions.filter(t => t.profit !== null), t => t.profit ?? 0);
+    return chartOption(theme, days, [
+      { name: 'Sales', kind: 'bar', color: theme.palette.success.main, data: valuesFor(days, sales) },
       {
-        name: 'Broker Fees',
+        name: 'Purchases',
+        kind: 'bar',
         color: theme.palette.error.main,
-        data: brokerFees.map((value, index) => (
-          value == null && transactionTaxes[index] == null ? null : value ?? 0
-        )),
-        stack: 'fees',
+        data: valuesFor(days, purchases),
       },
       {
-        name: 'Transaction Tax',
-        color: theme.palette.warning.main,
-        data: transactionTaxes.map((value, index) => (
-          value == null && brokerFees[index] == null ? null : value ?? 0
-        )),
-        stack: 'fees',
+        name: 'Net profit',
+        kind: 'line',
+        color: theme.palette.text.primary,
+        data: valuesFor(days, netProfit),
       },
     ]);
-  }, [theme, dates, feesByDay]);
+  }, [theme, days, transactions]);
+
+  const feesOption = useMemo(() => {
+    const series: Series[] = searching
+      ? [
+        {
+          name: FEE_LABELS.transaction_tax,
+          kind: 'bar',
+          stack: 'fees',
+          color: theme.palette.warning.main,
+          data: valuesFor(days, sumByDay(transactions, t => t.salesTax)),
+        },
+        {
+          name: FEE_LABELS.broker_and_structure,
+          kind: 'bar',
+          stack: 'fees',
+          color: theme.palette.error.main,
+          data: valuesFor(days, sumByDay(transactions, t => t.brokerFee)),
+        },
+      ]
+      : ([
+        ['brokers_fee', theme.palette.error.main],
+        ['market_provider_tax', theme.palette.secondary.main],
+        ['transaction_tax', theme.palette.warning.main],
+      ] as const).map(([type, color]) => ({
+        name: FEE_LABELS[type],
+        kind: 'bar' as const,
+        stack: 'fees',
+        color,
+        data: valuesFor(days, sumByDay(journalFees.filter(f => f.type === type), f => f.amount)),
+      }));
+    return chartOption(theme, days, series);
+  }, [theme, days, transactions, journalFees, searching]);
+
+  if (days.length === 0) {
+    return (
+      <Typography variant="body2" color="text.secondary">
+        No trades in this date range.
+      </Typography>
+    );
+  }
 
   return (
     <Box sx={{ display: 'flex', gap: 1, alignItems: 'stretch', minWidth: 0 }}>
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        <ChartPanel title="Sales">
-          <ChartBody option={dates.length === 0 ? null : salesOption} empty="No sales in this date range." />
+        <ChartPanel title="Sales, purchases and net profit">
+          <EChart option={tradingOption} height={300} />
         </ChartPanel>
       </Box>
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        <ChartPanel title="Fees and taxes">
-          {feesLoading && feesData == null ? (
-            <Box sx={{ height: 300, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <CircularProgress />
-            </Box>
-          ) : (
-            <ChartBody option={dates.length === 0 ? null : feesOption} empty="No fees or taxes in this date range." />
-          )}
+        <ChartPanel
+          title={searching ? 'Fees and taxes (estimated for matching items)' : 'Fees and taxes'}
+        >
+          <EChart option={feesOption} height={300} />
         </ChartPanel>
       </Box>
     </Box>
   );
 }
 
-function ChartBody(props: { option: EChartsCoreOption | null; empty: string }) {
-  if (props.option == null) {
-    return (
-      <Box sx={{ height: 300, display: 'flex', alignItems: 'center' }}>
-        <Typography variant="body2" color="text.secondary">
-          {props.empty}
-        </Typography>
-      </Box>
-    );
-  }
-  return <EChart option={props.option} height={300} />;
+function dayKey(date: string | Date): string {
+  return format(new Date(date), 'yyyy-MM-dd');
 }
 
 function sumByDay<T extends { date: string }>(
   rows: T[],
   amount: (row: T) => number,
 ): Map<string, number> {
-  const grouped = groupBy(rows, row => format(new Date(row.date), 'yyyy-MM-dd'));
-  return new Map(Object.entries(grouped).map(([date, group]) => [
-    date,
-    Number(sum(group.map(amount))),
-  ]));
-}
-
-function mapKeys(values: Map<string, number>): string[] {
-  const keys: string[] = [];
-  values.forEach((_, key) => keys.push(key));
-  return keys;
-}
-
-/** Every calendar day from the earliest datapoint to the latest, shared by both charts. */
-function sharedDayKeys(keys: string[]): string[] {
-  let min: string | null = null;
-  let max: string | null = null;
-  for (const key of keys) {
-    if (min == null || key < min) {
-      min = key;
-    }
-    if (max == null || key > max) {
-      max = key;
-    }
+  const sums = new Map<string, number>();
+  for (const row of rows) {
+    const key = dayKey(row.date);
+    sums.set(key, (sums.get(key) ?? 0) + amount(row));
   }
-  if (min == null || max == null) {
+  return sums;
+}
+
+function valuesFor(days: string[], sums: Map<string, number>): (number | null)[] {
+  return days.map(day => sums.get(day) ?? null);
+}
+
+/** Every calendar day of the range; open ends fall back to the data and to today. */
+function dayKeys(
+  transactions: Transaction[],
+  fees: TransactionsPageRes['fees'],
+  startDate: Date | null,
+  endDate: Date | null,
+): string[] {
+  if (transactions.length === 0) {
     return [];
   }
-  return eachDayOfInterval({ start: localDay(min), end: localDay(max) })
-    .map(day => format(day, 'yyyy-MM-dd'));
+  let start = startDate;
+  if (start === null) {
+    const earliest = [...transactions, ...fees].reduce(
+      (min, row) => (row.date < min ? row.date : min),
+      transactions[0].date,
+    );
+    start = startOfDay(new Date(earliest));
+  }
+  const end = endDate ?? startOfDay(new Date());
+  return start > end ? [] : eachDayOfInterval({ start, end }).map(dayKey);
 }
 
-function localDay(key: string): Date {
-  const [year, month, day] = key.split('-').map(Number);
-  return new Date(year, month - 1, day);
-}
-
-type BarSeries = {
-  name: string;
-  color: string;
-  data: (number | null)[];
-  stack?: string;
-};
-
-function barOption(
-  theme: { palette: { text: { primary: string; secondary: string }; divider: string; background: { paper: string } }; typography: { fontFamily?: string } },
-  dates: string[],
-  series: BarSeries[],
-  yAxis?: { min?: number },
-): EChartsCoreOption {
+function chartOption(theme: Theme, days: string[], series: Series[]): EChartsCoreOption {
   const text = theme.palette.text.primary;
   const muted = theme.palette.text.secondary;
   const divider = theme.palette.divider;
@@ -188,36 +179,53 @@ function barOption(
       backgroundColor: theme.palette.background.paper,
       borderColor: divider,
       textStyle: { color: text, fontSize: 12 },
-      formatter: (params: unknown) => barTooltip(params),
+      formatter: (params: unknown) => tooltip(params),
     },
     xAxis: {
       type: 'category',
-      data: dates,
+      data: days,
       axisLabel: { hideOverlap: true, color: muted },
       axisLine: { lineStyle: { color: divider } },
       axisTick: { lineStyle: { color: divider } },
     },
-    yAxis: {
-      type: 'value',
-      min: yAxis?.min,
-      axisLabel: {
-        color: muted,
-        formatter: (value: number) => formatIsk(value),
+    yAxis: [
+      {
+        type: 'value',
+        axisLabel: { color: muted, formatter: (value: number) => formatIsk(value) },
+        splitLine: { lineStyle: { color: divider } },
       },
-      splitLine: { lineStyle: { color: divider } },
-    },
-    series: series.map(item => ({
-      type: 'bar' as const,
-      name: item.name,
-      stack: item.stack,
-      animation: false,
-      data: item.data,
-      itemStyle: { color: item.color },
-    })),
+      ...(series.some(item => item.kind === 'line')
+        ? [{
+          type: 'value',
+          position: 'right',
+          axisLabel: { color: muted, formatter: (value: number) => formatIsk(value) },
+          splitLine: { show: false },
+        }]
+        : []),
+    ],
+    series: series.map(item => (item.kind === 'line'
+      ? {
+        type: 'line' as const,
+        name: item.name,
+        data: item.data,
+        yAxisIndex: 1,
+        connectNulls: true,
+        symbolSize: 5,
+        itemStyle: { color: item.color },
+        lineStyle: { color: item.color, width: 2 },
+        z: 3,
+      }
+      : {
+        type: 'bar' as const,
+        name: item.name,
+        stack: item.stack,
+        data: item.data,
+        itemStyle: { color: item.color },
+      })),
   };
 }
 
-function barTooltip(params: unknown): string {
+function tooltip(params: unknown): string {
   const items = (Array.isArray(params) ? params : [params]) as {
     seriesName?: string;
     marker?: string;
@@ -226,7 +234,7 @@ function barTooltip(params: unknown): string {
   }[];
   const rows = items.flatMap(item => {
     const value = typeof item.value === 'number' ? item.value : Number(item.value);
-    if (item.seriesName == null || !Number.isFinite(value)) {
+    if (item.seriesName == null || item.value == null || !Number.isFinite(value)) {
       return [];
     }
     return [`${item.marker ?? ''}${item.seriesName}: ${formatIsk(value)}`];

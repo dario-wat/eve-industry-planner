@@ -1,29 +1,28 @@
-import { subDays } from "date-fns";
-import { atom, useRecoilState } from "recoil";
+import { startOfDay, subDays } from 'date-fns';
+import { atom, useRecoilState } from 'recoil';
 
-export const marketTransactionsPageAtom = atom({
-  key: 'marketTransactions',
-  default: {
-    searchText: '',
-    startDate: subDays(new Date(), 30),
-    endDate: new Date(),
-  }
-});
+export const QUICK_RANGES = [7, 30, 90] as const;
 
 const searchTextAtom = atom<string>({
   key: 'marketTransactions_searchString',
   default: '',
 });
 
-const startDateAtom = atom<Date>({
+/** Null: all stored history. */
+const startDateAtom = atom<Date | null>({
   key: 'marketTransactions_startDate',
-  default: subDays(new Date(), 30),
+  default: daysAgo(30),
 });
 
-const endDateAtom = atom<Date>({
+/** Null: up to now, so trades synced while the page is open still show. */
+const endDateAtom = atom<Date | null>({
   key: 'marketTransactions_endDate',
-  default: new Date(),
+  default: null,
 });
+
+export function daysAgo(days: number): Date {
+  return startOfDay(subDays(new Date(), days - 1));
+}
 
 export const useMarketTransactionsStore = () => {
   const [searchText, setSearchText] = useRecoilState(searchTextAtom);

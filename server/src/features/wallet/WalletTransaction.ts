@@ -9,6 +9,7 @@ import {
 
 export class WalletTransaction extends Model {
 
+  declare transaction_id: number;
   declare location_id: number;
   declare is_personal: boolean;
   declare date: string;

@@ -1,16 +1,15 @@
-import { WalletTransactionsRes } from '@internal/shared';
+import Box from '@mui/material/Box';
 import { DataGrid, GridColDef } from '@mui/x-data-grid';
-import { formatNumber } from 'common/format';
+import { formatIsk, formatNumber } from 'common/format';
 import EveIconAndName from 'components/util/EveIconAndName';
-import { ColoredNumber } from 'components/util/numbers';
 import { format } from 'date-fns';
+import { Transaction } from './transactionAggregate';
 
-const columns: GridColDef[] = [
+const columns: GridColDef<Transaction>[] = [
   {
     field: 'name',
-    headerName: 'Name',
+    headerName: 'Item',
     width: 280,
-    sortable: false,
     renderCell: params =>
       <EveIconAndName
         typeId={params.row.typeId}
@@ -22,70 +21,61 @@ const columns: GridColDef[] = [
   {
     field: 'quantity',
     headerName: 'Quantity',
-    width: 80,
-    align: 'right',
-    sortable: false,
+    type: 'number',
+    width: 90,
+    valueFormatter: (value: number) => formatNumber(value),
   },
   {
     field: 'unitPrice',
-    headerName: 'Unit Price',
-    width: 100,
-    align: 'right',
-    sortable: false,
-    valueFormatter: (value: any) => formatNumber(value),
+    headerName: 'Unit price',
+    type: 'number',
+    width: 120,
+    valueFormatter: (value: number) => formatNumber(value),
   },
   {
     field: 'total',
     headerName: 'Total',
+    description: 'Red for buys, green for sales',
+    type: 'number',
     width: 100,
-    align: 'right',
-    sortable: false,
+    valueGetter: (_value, row) => row.quantity * row.unitPrice,
+    valueFormatter: (value: number) => formatIsk(value),
     renderCell: params =>
-      <ColoredNumber
-        number={params.row.quantity * params.row.unitPrice}
-        color={params.row.isBuy ? 'red' : 'green'}
-      />,
+      <Box
+        component="span"
+        sx={{ fontWeight: 'bold', color: params.row.isBuy ? 'error.main' : 'success.main' }}
+      >
+        {params.formattedValue}
+      </Box>,
   },
   {
     field: 'locationName',
     headerName: 'Location',
     width: 350,
-    sortable: false,
   },
   {
     field: 'date',
     headerName: 'Time',
     width: 150,
-    sortable: false,
-    valueFormatter: (value: any) => format(
-      new Date(value),
-      'yyyy.MM.dd - HH:mm',
-    ),
+    valueFormatter: (value: string) => format(new Date(value), 'yyyy.MM.dd - HH:mm'),
   },
   {
     field: 'characterName',
     headerName: 'Character',
     width: 150,
-    sortable: false,
   },
 ];
 
-/**
- * Shows the data grid of all transactions.
- */
-export default function AllMarketTransactionsDataGrid(props: {
-  data: WalletTransactionsRes,
-}) {
+export default function AllMarketTransactionsDataGrid(props: { transactions: Transaction[] }) {
   return (
     <DataGrid
-      autoHeight={false}
-      initialState={{
-        sorting: {
-          sortModel: [{ field: 'date', sort: 'desc' }],
-        },
-      }}
-      rows={props.data}
+      rows={props.transactions}
       columns={columns}
+      getRowId={row => row.transactionId}
+      initialState={{
+        sorting: { sortModel: [{ field: 'date', sort: 'desc' }] },
+      }}
+      density="compact"
       disableRowSelectionOnClick
       disableColumnMenu
     />

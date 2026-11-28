@@ -3,7 +3,7 @@ import Controller from '../../core/controller/Controller';
 import { Service } from 'typedi';
 import WalletService from './WalletService';
 import ActorContext from '../../core/actor_context/ActorContext';
-import { optionalTypeId } from '../../lib/requestParams';
+import { optionalEsiTimestamp, optionalTypeId } from '../../lib/requestParams';
 
 @Service()
 export default class WalletController extends Controller {
@@ -33,12 +33,15 @@ export default class WalletController extends Controller {
     );
 
     this.appGet(
-      '/fees_and_taxes',
-      async (_req: Request, res: Response, actorContext: ActorContext) => {
-        const output = await this.walletService.genFeesAndTaxesForPage(
-          actorContext,
-        );
-        res.json(output);
+      '/transactions_page',
+      async (req: Request, res: Response, actorContext: ActorContext) => {
+        const from = optionalEsiTimestamp(req.query.from);
+        const to = optionalEsiTimestamp(req.query.to);
+        if (from === undefined || to === undefined) {
+          res.status(400).send('from and to must be dates');
+          return;
+        }
+        res.json(await this.walletService.genTransactionsPage(actorContext, { from, to }));
       },
     );
   }

@@ -1,10 +1,9 @@
 import useAxios from 'axios-hooks';
-import { ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { addDays, differenceInHours, formatDistanceToNowStrict } from 'date-fns';
 import Box from '@mui/material/Box';
 import InputAdornment from '@mui/material/InputAdornment';
 import TextField from '@mui/material/TextField';
-import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { alpha, useTheme } from '@mui/material/styles';
 import SearchIcon from '@mui/icons-material/Search';
@@ -14,6 +13,7 @@ import OrderStandingCell, { standingRank } from 'components/OrderStandingCell';
 import { formatIsk, formatNumber } from 'common/format';
 import EveIconAndName from 'components/util/EveIconAndName';
 import WorkspacePage, { WorkspaceSection } from 'components/util/WorkspacePage';
+import Stat from 'components/util/Stat';
 import { sideColor, SideChip } from 'components/market_history/tradeVisuals';
 
 type Order = MarketOrdersRes[number];
@@ -132,21 +132,6 @@ function OrderTotals({ orders }: { orders: MarketOrdersRes | undefined }) {
         </>
       )}
     </Box>
-  );
-}
-
-function Stat(props: { label: string; value: string; color?: string; tooltip?: ReactNode }) {
-  return (
-    <Tooltip title={props.tooltip ?? ''}>
-      <Box sx={{ cursor: props.tooltip ? 'help' : undefined }}>
-        <Typography variant="caption" color="text.secondary" component="div" sx={{ lineHeight: 1.2 }}>
-          {props.label}
-        </Typography>
-        <Typography variant="h6" sx={{ lineHeight: 1.2, fontWeight: 'bold', color: props.color }}>
-          {props.value}
-        </Typography>
-      </Box>
-    </Tooltip>
   );
 }
 

@@ -113,6 +113,7 @@ export type ProductionPlanRes = {
 };
 
 export type WalletTransactionsRes = {
+  transactionId: number;
   characterName: string;
   date: string;
   isBuy: boolean;
@@ -125,11 +126,26 @@ export type WalletTransactionsRes = {
   unitPrice: number;
 }[];
 
-export type FeesAndTaxesRes = {
-  date: string;
-  amount: number;
-  type: string;
-}[];
+export type TradeFeeType = 'brokers_fee' | 'market_provider_tax' | 'transaction_tax';
+
+export type TransactionsPageRes = {
+  transactions: (WalletTransactionsRes[number] & {
+    /** Sales tax booked in the same second as this sale; 0 for buys. */
+    salesTax: number;
+    /**
+     * This trade's share of its character's broker fees and structure tax in the same month, by
+     * ISK traded. ESI does not link those fees to an order or item.
+     */
+    brokerFee: number;
+    /**
+     * Sales only: sale minus its fees minus the cost of the oldest earlier purchases (with their
+     * fees) across all stored history. Covers only the units matched to purchases; null when none.
+     */
+    profit: number | null;
+  })[];
+  /** Fee journal entries in the range, amounts positive. */
+  fees: { date: string; amount: number; type: TradeFeeType }[];
+};
 
 export type MarketOrdersRes = {
   characterName: string;

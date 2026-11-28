@@ -1,133 +1,97 @@
-import { MarketOrdersRes, WalletTransactionsRes } from "@internal/shared";
-import { DataGrid, GridColDef } from "@mui/x-data-grid";
-import EveIconAndName from "components/util/EveIconAndName";
-import { ColoredNumber } from "components/util/numbers";
-import { transactionAggregate } from "./transactionAggregate";
-import useAxios from "axios-hooks";
-import { Box } from "@mui/material";
-import { WorkspaceSpinner } from "components/util/WorkspacePage";
+import Box from '@mui/material/Box';
+import { DataGrid, GridColDef } from '@mui/x-data-grid';
+import { formatIsk, formatMaybe, formatNumber, formatShare } from 'common/format';
+import EveIconAndName from 'components/util/EveIconAndName';
+import { profitColor } from 'components/market_history/tradeVisuals';
+import { ItemAggregate } from './transactionAggregate';
 
-const columns: GridColDef[] = [
+function numberColumn(
+  field: keyof ItemAggregate,
+  headerName: string,
+  format: (value: number) => string,
+  options: { width?: number; description?: string; signed?: boolean } = {},
+): GridColDef<ItemAggregate> {
+  return {
+    field,
+    headerName,
+    description: options.description,
+    type: 'number',
+    width: options.width ?? 90,
+    valueFormatter: (value: number | null) => formatMaybe(value, format),
+    renderCell: options.signed
+      ? params => (
+        <Box
+          component="span"
+          sx={{
+            fontWeight: 'bold',
+            color: params.value == null ? undefined : profitColor(params.value),
+          }}
+        >
+          {params.formattedValue}
+        </Box>
+      )
+      : undefined,
+  };
+}
+
+const columns: GridColDef<ItemAggregate>[] = [
   {
     field: 'name',
-    headerName: 'Name',
-    width: 300,
-    sortable: false,
+    headerName: 'Item',
+    flex: 1,
+    minWidth: 220,
     renderCell: params =>
-      <Box sx={{
-        color: params.row.hasBuyOrder ? 'default' : 'red',
-        display: 'contents',
-      }}>
-        <EveIconAndName
-          typeId={params.row.typeId}
-          categoryId={params.row.categoryId}
-          name={params.row.name}
-          linkToItem
-        />
-      </Box>,
-  },
-  {
-    field: 'buyQuantity',
-    headerName: 'Bought',
-    width: 90,
-    align: 'right',
-    renderCell: params => <ColoredNumber number={params.value} color="red" />,
-  },
-  {
-    field: 'sellQuantity',
-    headerName: 'Sold',
-    width: 90,
-    align: 'right',
-    renderCell: params => <ColoredNumber number={params.value} color="green" />,
-  },
-  {
-    field: 'buyVolume',
-    headerName: 'Buy Volume',
-    width: 120,
-    align: 'right',
-    renderCell: params => <ColoredNumber number={params.value} color="red" />,
-  },
-  {
-    field: 'sellVolume',
-    headerName: 'Sell Volume',
-    width: 120,
-    align: 'right',
-    renderCell: params => <ColoredNumber number={params.value} color="green" />,
-  },
-  {
-    field: 'avgBuyPrice',
-    headerName: 'Avg Buy',
-    width: 100,
-    align: 'right',
-    renderCell: params => <ColoredNumber number={params.value} color="red" />,
-  },
-  {
-    field: 'avgSellPrice',
-    headerName: 'Avg Sell',
-    width: 100,
-    align: 'right',
-    renderCell: params => <ColoredNumber number={params.value} color="green" />,
-  },
-  {
-    field: 'avgDiff',
-    headerName: 'Avg Diff',
-    width: 100,
-    align: 'right',
-    renderCell: params =>
-      <ColoredNumber
-        number={params.value}
-        color={params.value < 0 ? 'red' : 'green'}
+      <EveIconAndName
+        typeId={params.row.typeId}
+        categoryId={params.row.categoryId}
+        name={params.row.name}
+        linkToItem
       />,
   },
-  {
-    field: 'gainPerc',
-    headerName: 'Gain %',
-    width: 70,
-    align: 'right',
-    renderCell: params =>
-      <ColoredNumber
-        number={params.value}
-        color={params.value < 5 ? 'red' : 'green'}
-        fractionDigits={1}
-      />,
-  },
-  {
-    field: 'estimatedProfit',
-    headerName: "Est profit",
+  numberColumn('bought', 'Bought', value => formatNumber(value), { width: 80 }),
+  numberColumn('sold', 'Sold', value => formatNumber(value), { width: 80 }),
+  numberColumn('netQuantity', 'Net qty', value => formatNumber(value), {
+    width: 80,
+    description: 'Bought minus sold in this range. Negative when older stock was sold.',
+  }),
+  numberColumn('avgBuy', 'Avg buy', formatIsk, { description: 'Average buy price in this range' }),
+  numberColumn('avgSell', 'Avg sell', formatIsk, { description: 'Average sell price in this range' }),
+  numberColumn('heldValue', 'Held value', formatIsk, {
+    width: 95,
+    description: 'Net quantity at the average buy price, when more was bought than sold.',
+  }),
+  numberColumn('fees', 'Fees', formatIsk, {
+    description:
+      'Sales tax on this item\'s sales, plus its share of broker fees and structure tax by ISK '
+      + 'traded. ESI does not tie those two to an item.',
+  }),
+  numberColumn('netProfit', 'Net profit', formatIsk, {
     width: 100,
-    align: 'right',
-    renderCell: params => <ColoredNumber
-      number={params.value}
-      color={params.value < 0 ? 'red' : 'green'}
-    />
-  },
+    signed: true,
+    description:
+      'Sales minus fees and the cost of the oldest earlier purchases, from all stored history. '
+      + 'Empty when nothing was sold or no purchase was recorded.',
+  }),
+  numberColumn('margin', 'Margin', formatShare, {
+    width: 75,
+    signed: true,
+    description: 'Net profit as a share of sales.',
+  }),
 ];
 
-/**
- * Aggregated transactions and shows some useful data such as
- * number of items bought/sold, average price and so on
- */
-export default function AggregatedTransactionsDataGrid(props: {
-  data: WalletTransactionsRes,
-}) {
-  const [{ data }] = useAxios<MarketOrdersRes>('/market_orders');
-  const buyOrders = new Set(data?.filter(d => d.isBuy)?.map(d => d.typeId));
-
-  const aggregatedData = transactionAggregate(props.data);
-  const aggregatedDataWithBuyOrder = aggregatedData.map(d =>
-    ({ ...d, hasBuyOrder: buyOrders.has(d.typeId) })
-  );
-
+/** One row per traded item. */
+export default function AggregatedTransactionsDataGrid(props: { items: ItemAggregate[] }) {
   return (
-    data
-      ? <DataGrid
-        autoHeight={false}
-        rows={aggregatedDataWithBuyOrder}
-        columns={columns}
-        sortModel={[{ field: 'estimatedProfit', sort: 'desc' }]}
-        disableRowSelectionOnClick
-        disableColumnMenu
-      />
-      : <WorkspaceSpinner />
+    <DataGrid
+      rows={props.items}
+      columns={columns}
+      getRowId={row => row.typeId}
+      initialState={{
+        sorting: { sortModel: [{ field: 'netProfit', sort: 'desc' }] },
+      }}
+      density="compact"
+      disableRowSelectionOnClick
+      disableColumnMenu
+    />
   );
 }
