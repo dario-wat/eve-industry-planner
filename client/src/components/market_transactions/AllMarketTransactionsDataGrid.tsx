@@ -72,6 +72,7 @@ export default function AllMarketTransactionsDataGrid(props: { transactions: Tra
       rows={props.transactions}
       columns={columns}
       getRowId={row => row.transactionId}
+      autoHeight={false}
       initialState={{
         sorting: { sortModel: [{ field: 'date', sort: 'desc' }] },
       }}

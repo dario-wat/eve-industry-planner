@@ -56,6 +56,11 @@ const columns: GridColDef<ItemAggregate>[] = [
   }),
   numberColumn('avgBuy', 'Avg buy', formatIsk, { description: 'Average buy price in this range' }),
   numberColumn('avgSell', 'Avg sell', formatIsk, { description: 'Average sell price in this range' }),
+  numberColumn('avgCost', 'Avg cost', formatIsk, {
+    description:
+      'What the sold units cost per unit, with buy fees, from the oldest earlier purchases in '
+      + 'this range.',
+  }),
   numberColumn('heldValue', 'Held value', formatIsk, {
     width: 95,
     description: 'Net quantity at the average buy price, when more was bought than sold.',
@@ -69,13 +74,13 @@ const columns: GridColDef<ItemAggregate>[] = [
     width: 100,
     signed: true,
     description:
-      'Sales minus fees and the cost of the oldest earlier purchases, from all stored history. '
-      + 'Empty when nothing was sold or no purchase was recorded.',
+      'Sales minus fees and the cost of the oldest earlier purchases in this range. Units sold '
+      + 'without a purchase in the range are left out; empty when none were matched.',
   }),
   numberColumn('margin', 'Margin', formatShare, {
     width: 75,
     signed: true,
-    description: 'Net profit as a share of sales.',
+    description: 'Net profit as a share of the sales it covers (units matched to a purchase).',
   }),
 ];
 
@@ -86,6 +91,7 @@ export default function AggregatedTransactionsDataGrid(props: { items: ItemAggre
       rows={props.items}
       columns={columns}
       getRowId={row => row.typeId}
+      autoHeight={false}
       initialState={{
         sorting: { sortModel: [{ field: 'netProfit', sort: 'desc' }] },
       }}

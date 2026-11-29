@@ -13,7 +13,7 @@ export type SaleCost = { quantity: number; cost: number };
 
 /**
  * First in, first out per item, pooled across characters. Units sold beyond what was ever bought
- * (built, looted, bought before the stored history) stay unmatched.
+ * (built, looted, bought before the trades given) stay unmatched.
  */
 export function fifoSaleCosts(trades: CostTrade[]): Map<number, SaleCost> {
   const sorted = [...trades].sort((a, b) =>

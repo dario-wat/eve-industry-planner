@@ -13,6 +13,8 @@ export type ItemAggregate = {
   netQuantity: number;
   avgBuy: number | null;
   avgSell: number | null;
+  /** FIFO cost per sold unit that was matched to a purchase in the range. */
+  avgCost: number | null;
   fees: number;
   heldValue: number | null;
   netProfit: number | null;
@@ -55,6 +57,8 @@ export function aggregateByItem(transactions: Transaction[]): ItemAggregate[] {
     const netQuantity = bought - sold;
     const costedSales = sells.filter(t => t.profit !== null);
     const netProfit = costedSales.length > 0 ? total(costedSales, t => t.profit ?? 0) : null;
+    const matched = total(sells, t => t.matchedQuantity);
+    const matchedSales = total(sells, t => t.matchedQuantity * t.unitPrice);
     return {
       typeId: rows[0].typeId,
       categoryId: rows[0].categoryId,
@@ -64,10 +68,11 @@ export function aggregateByItem(transactions: Transaction[]): ItemAggregate[] {
       netQuantity,
       avgBuy,
       avgSell: sold > 0 ? sellValue / sold : null,
+      avgCost: matched > 0 ? total(sells, t => t.matchedCost) / matched : null,
       fees: total(rows, t => t.salesTax + t.brokerFee),
       heldValue: netQuantity > 0 && avgBuy !== null ? netQuantity * avgBuy : null,
       netProfit,
-      margin: netProfit !== null ? netProfit / total(costedSales, value) : null,
+      margin: netProfit !== null && matchedSales > 0 ? netProfit / matchedSales : null,
     };
   });
 }

@@ -12,12 +12,11 @@ import StationService from '../../core/query/StationService';
 import {
   BROKER_FEE_TYPES,
   brokerFeeRates,
-  FeeTrade,
   monthKey,
   salesTaxes,
   TRADE_FEE_TYPES,
 } from './transactionFees';
-import { fifoSaleCosts, SaleCost } from './costBasis';
+import { fifoSaleCosts } from './costBasis';
 import { WalletJournalEntry } from './WalletJournalEntry';
 import { WalletTransaction } from './WalletTransaction';
 
@@ -76,22 +75,34 @@ export default class WalletService {
       value: t.quantity * t.unitPrice,
     }));
     const taxes = salesTaxes(feeTrades, fees.filter(fee => fee.type === 'transaction_tax'));
-    const saleCosts = await genSaleCosts(
-      characterIds,
-      transactions.flatMap(([_, t]) => (t.isBuy ? [] : [t])),
-      brokerFee,
-    );
+    const brokerFees = feeTrades.map(brokerFee);
+    const saleCosts = fifoSaleCosts(transactions.map(([_, t], i) => ({
+      transactionId: t.transactionId,
+      typeId: t.typeId,
+      date: t.date,
+      isBuy: t.isBuy,
+      quantity: t.quantity,
+      unitPrice: t.unitPrice,
+      brokerFee: brokerFees[i],
+    })));
 
     return {
       transactions: transactions.map(([_characterId, t], i) => {
         const salesTax = taxes[i];
-        const tradeBrokerFee = brokerFee(feeTrades[i]);
+        const tradeBrokerFee = brokerFees[i];
         const cost = saleCosts.get(t.transactionId);
         const profit = cost === undefined || cost.quantity === 0
           ? null
           : cost.quantity / t.quantity * (feeTrades[i].value - salesTax - tradeBrokerFee)
             - cost.cost;
-        return { ...t, salesTax, brokerFee: tradeBrokerFee, profit };
+        return {
+          ...t,
+          salesTax,
+          brokerFee: tradeBrokerFee,
+          profit,
+          matchedQuantity: cost?.quantity ?? 0,
+          matchedCost: cost?.cost ?? 0,
+        };
       }),
       fees: fees.map(({ date, type, amount }) => ({ date, type, amount })),
     };
@@ -168,35 +179,3 @@ async function genMonthlyTraded(characterIds: number[]): Promise<Map<string, num
 }
 
 type MonthlyTotalRow = { characterId: number; month: string; total: string | number };
-
-/** FIFO over every stored trade of the sold items up to the last sale. */
-async function genSaleCosts(
-  characterIds: number[],
-  sales: WalletTransactionsRes,
-  brokerFee: (trade: FeeTrade) => number,
-): Promise<Map<number, SaleCost>> {
-  if (sales.length === 0) {
-    return new Map();
-  }
-  const lastSale = sales.reduce((max, sale) => (sale.date > max ? sale.date : max), sales[0].date);
-  const history = await WalletTransaction.findAll({
-    where: {
-      characterId: characterIds,
-      is_personal: true,
-      type_id: [...new Set(sales.map(sale => sale.typeId))],
-      date: { [Op.lte]: lastSale },
-    },
-  });
-  return fifoSaleCosts(history.map(t => {
-    const value = t.quantity * t.unit_price;
-    return {
-      transactionId: t.transaction_id,
-      typeId: t.type_id,
-      date: t.date,
-      isBuy: t.is_buy,
-      quantity: t.quantity,
-      unitPrice: t.unit_price,
-      brokerFee: brokerFee({ characterId: t.characterId, date: t.date, isBuy: t.is_buy, value }),
-    };
-  }));
-}
