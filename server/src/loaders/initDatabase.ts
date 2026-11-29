@@ -30,6 +30,7 @@ import { marketOrderOpenModelDefine } from '../features/market_order_book/Market
 import { marketTradeDailyModelDefine } from '../features/market_order_book/MarketTradeDaily';
 import { marketOrderEventModelDefine } from '../features/market_order_book/MarketOrderEvent';
 import { marketOrderCloseModelDefine } from '../features/market_order_book/MarketOrderClose';
+import { marketQuoteModelDefine } from '../features/market_order_book/MarketQuote';
 import { tradeSettingsModelDefine } from '../features/trade_settings/TradeSettings';
 import { tradeSettingsAssocsDefine } from '../features/trade_settings/TradeSettingsAssocs';
 import { jobRunModelDefine } from '../core/job/JobRun';
@@ -92,6 +93,7 @@ export function initDatabase(): void {
   marketTradeDailyModelDefine(sequelize);
   marketOrderEventModelDefine(sequelize);
   marketOrderCloseModelDefine(sequelize);
+  marketQuoteModelDefine(sequelize);
   jobRunModelDefine(sequelize);
   tradeSettingsModelDefine(sequelize);
   netWorthDailyModelDefine(sequelize);

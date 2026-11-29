@@ -1,10 +1,22 @@
 import { Service } from 'typedi';
 import { range } from 'lodash';
-import { Op } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import { chunk } from 'underscore';
 import type { EsiMarketOrder, EsiPage } from 'eve-esi';
 import EsiQueryService from '../../core/esi/EsiQueryService';
-import { JITA, PERIMETER, PERIMETER_MARKET_STRUCTURES, THE_FORGE } from '../../const/IDs';
+import {
+  JITA,
+  JITA_4_4,
+  PERIMETER,
+  PERIMETER_MARKET_STRUCTURES,
+  THE_FORGE,
+} from '../../const/IDs';
+import { MarketHistorySummary } from '../market_history/MarketHistorySummary';
+import {
+  CANDIDATE_MIN_DAYS_TRADED,
+  CANDIDATE_MIN_MEDIAN_DAILY_ISK,
+  CANDIDATE_WINDOW_DAYS,
+} from '../market_history/MarketHistorySummaryService';
 import {
   OpenOrder,
   OrderBookEvent,
@@ -15,6 +27,8 @@ import { CloseEvidence, closeEvidence } from './closeEvidence';
 import { MarketOrderClose, MarketOrderCloseStatus } from './MarketOrderClose';
 import { MarketOrderEvent } from './MarketOrderEvent';
 import { MarketOrderOpen } from './MarketOrderOpen';
+import { MarketQuote } from './MarketQuote';
+import { BookQuote, bookQuotes, changedQuotes, quoteKey } from './bookQuotes';
 import { MarketTradeDaily } from './MarketTradeDaily';
 
 /** How many region-book pages to request at once. */
@@ -96,6 +110,7 @@ type OrderBookChanges = {
   deletedIds: number[];
   closes: CloseRecord[];
   reappearedIds: number[];
+  quotes: BookQuote[];
 };
 
 export type StructureOrderBookFetch = {
@@ -118,6 +133,8 @@ export type RegionOrderBookSyncResult = {
   /** Books fetched again because their pages came from different snapshots. */
   mixedSnapshots: number;
   dailyRowsWritten: number;
+  quoteTypes: number;
+  quotesWritten: number;
   eventsWritten: number;
   closesOpened: number;
   closesReappeared: number;
@@ -174,10 +191,10 @@ export default class MarketOrderBookService {
 
   /**
    * Fetch The Forge book and both Perimeter structure books, keep Jita and the
-   * structures, then write the events, closes, daily trade rollup, and
-   * open-order changes.
-   * A structure that failed to fetch keeps its previous orders. A failed region
-   * fetch writes nothing.
+   * structures, then write the events, closes, daily trade rollup, changed
+   * candidate quotes, and open-order changes.
+   * A structure that failed to fetch keeps its previous orders and gets no quotes.
+   * A failed region fetch writes nothing.
    */
   public async genxSyncRegionOrderBook(
     onProgress?: (progress: RegionOrderBookProgress) => void,
@@ -243,11 +260,20 @@ export default class MarketOrderBookService {
     }
 
     const dailyRows = dailyTradeRows(events);
+    const quoteTypeIds = await this.genQuoteTypeIds();
+    const quotes = changedQuotes(
+      bookQuotes(
+        [...listed, ...structureBooks.flatMap((book) => book.orders)],
+        new Set(quoteTypeIds),
+        [JITA_4_4, ...structureBooks.map((book) => book.locationId)],
+      ),
+      await this.genLastQuotes(quoteTypeIds),
+    );
     await this.genApplyChanges(
       regionId,
       observedAt,
       dailyRows,
-      { events, inserted, updated, deletedIds, closes, reappearedIds },
+      { events, inserted, updated, deletedIds, closes, reappearedIds, quotes },
     );
     const pruned = await this.genPruneOldRows(observedAt);
     return {
@@ -258,6 +284,8 @@ export default class MarketOrderBookService {
       snapshotAt: region.lastModified,
       mixedSnapshots,
       dailyRowsWritten: dailyRows.length,
+      quoteTypes: quoteTypeIds.length,
+      quotesWritten: quotes.length,
       eventsWritten: events.length,
       closesOpened: closes.length,
       closesReappeared: reappearedIds.length,
@@ -416,6 +444,50 @@ export default class MarketOrderBookService {
     }
   }
 
+  /**
+   * Candidate types from the stored summaries. Unlike the history sync's candidate
+   * list this skips the tradeable check, because the poll does not load the SDE;
+   * summaries are only built for tradeable types anyway.
+   */
+  private async genQuoteTypeIds(): Promise<number[]> {
+    const rows = await MarketHistorySummary.findAll({
+      attributes: ['type_id'],
+      where: {
+        region_id: THE_FORGE,
+        window_days: CANDIDATE_WINDOW_DAYS,
+        days_traded: { [Op.gte]: CANDIDATE_MIN_DAYS_TRADED },
+        median_isk: { [Op.gte]: CANDIDATE_MIN_MEDIAN_DAILY_ISK },
+      },
+      raw: true,
+    }) as unknown as { type_id: number }[];
+    return rows.map((row) => Number(row.type_id));
+  }
+
+  /** The newest written quote for each side of these types, keyed by quoteKey. */
+  private async genLastQuotes(typeIds: readonly number[]): Promise<Map<string, BookQuote>> {
+    const lastByKey = new Map<string, BookQuote>();
+    const sequelize = MarketQuote.sequelize;
+    if (sequelize === undefined) {
+      throw new Error('Market quote model is not initialized');
+    }
+    const table = MarketQuote.tableName;
+    for (const ids of chunk([...typeIds], WRITE_CHUNK)) {
+      const rows = await sequelize.query<QuoteRow>(
+        'SELECT q.type_id, q.location_id, q.is_buy, q.best_price, q.order_count, ' +
+        `q.depth_1pct, q.depth_5pct FROM ${table} q JOIN (` +
+        `SELECT type_id, location_id, is_buy, MAX(observed_at) AS observed_at FROM ${table} ` +
+        'WHERE type_id IN (:ids) GROUP BY type_id, location_id, is_buy' +
+        ') latest USING (type_id, location_id, is_buy, observed_at)',
+        { replacements: { ids }, type: QueryTypes.SELECT },
+      );
+      for (const row of rows) {
+        const quote = quoteFromRow(row);
+        lastByKey.set(quoteKey(quote), quote);
+      }
+    }
+    return lastByKey;
+  }
+
   private async genPruneOldRows(
     now: Date,
   ): Promise<{ eventsPruned: number; closesPruned: number }> {
@@ -437,7 +509,7 @@ export default class MarketOrderBookService {
     dailyRows: readonly DailyTradeRow[],
     changes: OrderBookChanges,
   ): Promise<void> {
-    const { events, inserted, updated, deletedIds, closes, reappearedIds } = changes;
+    const { events, inserted, updated, deletedIds, closes, reappearedIds, quotes } = changes;
     const sequelize = MarketOrderOpen.sequelize;
     if (sequelize === undefined) {
       throw new Error('Market order models are not initialized');
@@ -448,6 +520,7 @@ export default class MarketOrderBookService {
     const updatedRows = updated.map((order) => openOrderRow(regionId, observedAt, order));
     const eventRows = events.map((item) => eventRow(observedAt, item));
     const closeRows = closes.map((close) => closeRow(observedAt, close));
+    const quoteRows = quotes.map((quote) => quoteRow(observedAt, quote));
     const resolved: [MarketOrderCloseStatus, number[]][] = [
       ['reappeared', reappearedIds],
       ['expired', eventOrderIds(events, 'expired')],
@@ -486,6 +559,9 @@ export default class MarketOrderBookService {
           ]),
           transaction,
         });
+      }
+      for (const rows of chunk(quoteRows, WRITE_CHUNK)) {
+        await MarketQuote.bulkCreate(rows, { transaction });
       }
       for (const rows of chunk(insertedRows, WRITE_CHUNK)) {
         await MarketOrderOpen.bulkCreate(rows, { transaction });
@@ -573,6 +649,41 @@ function closeRow(firstMissedAt: Date, { evidence, bookChangedAt }: CloseRecord)
     poll_traded_volume: evidence.pollTradedVolume,
     nearest_traded_price: evidence.nearestTradedPrice,
     poll_missed_count: evidence.pollMissedCount,
+  };
+}
+
+function quoteRow(observedAt: Date, quote: BookQuote) {
+  return {
+    type_id: quote.typeId,
+    location_id: quote.locationId,
+    is_buy: quote.isBuy,
+    observed_at: observedAt,
+    best_price: quote.bestPrice,
+    order_count: quote.orderCount,
+    depth_1pct: quote.depth1Pct,
+    depth_5pct: quote.depth5Pct,
+  };
+}
+
+type QuoteRow = {
+  type_id: number;
+  location_id: number | string;
+  is_buy: boolean | number;
+  best_price: number | null;
+  order_count: number;
+  depth_1pct: number | string;
+  depth_5pct: number | string;
+};
+
+function quoteFromRow(row: QuoteRow): BookQuote {
+  return {
+    typeId: row.type_id,
+    locationId: asNumber(row.location_id),
+    isBuy: Boolean(row.is_buy),
+    bestPrice: row.best_price === null ? null : Number(row.best_price),
+    orderCount: row.order_count,
+    depth1Pct: asNumber(row.depth_1pct),
+    depth5Pct: asNumber(row.depth_5pct),
   };
 }
 

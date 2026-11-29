@@ -1,8 +1,8 @@
 /*
  * Fetches The Forge order book and the Perimeter structure books, keeps Jita and
  * the structures, diffs them against the stored open orders, and records events
- * (30 days), closes with evidence (1 year), and the daily trade rollup. A failed
- * page writes nothing.
+ * (30 days), closes with evidence (1 year), the daily trade rollup, and changed
+ * candidate quotes (kept indefinitely). A failed page writes nothing.
  *
  *   npm run sync-region-market-orders
  */
@@ -100,6 +100,7 @@ async function genxSync() {
     }
   }
   console.log(`Daily rollup rows written: ${result.dailyRowsWritten}`);
+  console.log(`Quotes written: ${result.quotesWritten} for ${result.quoteTypes} candidate types`);
   console.log(
     `Open orders inserted ${result.openOrdersInserted} ` +
     `updated ${result.openOrdersUpdated} ` +
@@ -123,6 +124,8 @@ async function genxSync() {
     snapshotAt: result.snapshotAt,
     mixedSnapshots: result.mixedSnapshots,
     dailyRowsWritten: result.dailyRowsWritten,
+    quoteTypes: result.quoteTypes,
+    quotesWritten: result.quotesWritten,
     eventsWritten: result.eventsWritten,
     closesOpened: result.closesOpened,
     closesReappeared: result.closesReappeared,
