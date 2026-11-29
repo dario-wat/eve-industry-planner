@@ -24,6 +24,18 @@ export default class TradeController extends Controller {
     );
 
     this.appGet(
+      '/trade_scan',
+      async (_req: Request, res: Response, actorContext: ActorContext) => {
+        try {
+          res.json(await this.tradeService.genxScan(actorContext));
+        } catch (error) {
+          console.error('Trade scan failed', error);
+          res.status(500).send('Could not load the trade scan');
+        }
+      },
+    );
+
+    this.appGet(
       '/trade_book/:typeId',
       async (req: Request, res: Response, actorContext: ActorContext) => {
         const typeId = Number(req.params.typeId);

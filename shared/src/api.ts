@@ -305,6 +305,31 @@ export type TradeBookRes = {
   locationNames: Record<number, string>;
 };
 
+/** The orders a new order on one side competes with at the sell station. */
+export type TradeScanSideRes = {
+  bestPrice: number;
+  orderCount: number;
+  /** Units within 1% of the best price. */
+  depth1Pct: number;
+};
+
+/** Null on a side with no competing orders. */
+export type TradeScanItemRes = {
+  typeId: number;
+  buy: TradeScanSideRes | null;
+  sell: TradeScanSideRes | null;
+};
+
+/**
+ * Every candidate (see docs/market.md) with orders at the account's sell station in the stored
+ * book. Buy side: every buy order a seller there can fill. Sell side: sell orders at the station.
+ */
+export type TradeScanRes = {
+  /** Newest change to any of these orders, close to the time of the last poll. */
+  observedAt: string | null;
+  items: TradeScanItemRes[];
+};
+
 /**
  * Personal assets at the best Jita 4-4 buy and sell order, without blueprint copies.
  * Null when the assets could not be valued.
@@ -353,6 +378,9 @@ export type MarketHistoryScanWindowRes = {
   medianRange: number | null;
   iskWeightedRange: number | null;
   medianPriceInRange: number | null;
+  /** Medians of the daily lowest and highest trade price, over days with trades. */
+  medianLow: number | null;
+  medianHigh: number | null;
 };
 
 export type MarketHistoryScanItemRes = {

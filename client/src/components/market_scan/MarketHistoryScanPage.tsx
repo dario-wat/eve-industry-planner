@@ -18,6 +18,7 @@ import WorkspacePage, { WorkspaceSpinner } from 'components/util/WorkspacePage';
 import ScanChartTab from './ScanChartTab';
 import ScanItemsTab from './ScanItemsTab';
 import ScanWeekTab from './ScanWeekTab';
+import TradeScanTab, { TradeScanControls, TradeScanSummary, useTradeScan } from './TradeScanTab';
 import {
   SCAN_WINDOWS,
   ScanWindowDays,
@@ -32,6 +33,7 @@ enum ScanTab {
   ITEMS = 'ITEMS',
   WEEK = 'WEEK',
   CHART = 'CHART',
+  TRADE = 'TRADE',
 }
 
 const DEFAULT_WINDOW_DAYS: ScanWindowDays = 30;
@@ -56,6 +58,7 @@ export default function MarketHistoryScanPage() {
   );
   const categories = useMemo(() => categoryNames(rows), [rows]);
   const categoryValue = categories.includes(categoryName) ? categoryName : DEFAULT_CATEGORY_NAME;
+  const isTrade = tab === ScanTab.TRADE;
   const visible = useMemo(
     () => filterScanRows(rows, {
       categoryName: categoryValue,
@@ -66,6 +69,18 @@ export default function MarketHistoryScanPage() {
     }),
     [rows, categoryValue, minDaysText, minIskText, minRangeText, search],
   );
+  // Days traded, ISK/day and range don't apply: the trade scan holds only candidates.
+  const tradeWindowRows = useMemo(
+    () => filterScanRows(rows, {
+      categoryName: categoryValue,
+      minDaysShare: null,
+      minIsk: null,
+      minRange: null,
+      search,
+    }),
+    [rows, categoryValue, search],
+  );
+  const trade = useTradeScan(isTrade, tradeWindowRows);
   const openType = (typeId: number) => {
     navigate(`/market_history?typeId=${typeId}`);
   };
@@ -106,24 +121,28 @@ export default function MarketHistoryScanPage() {
             <MenuItem key={name} value={name}>{name}</MenuItem>
           ))}
         </TextField>
-        <TextField
-          label="Days traded %"
-          value={minDaysText}
-          onChange={(event) => setMinDaysText(event.target.value)}
-          sx={{ width: 130 }}
-        />
-        <TextField
-          label="Min M ISK/day"
-          value={minIskText}
-          onChange={(event) => setMinIskText(event.target.value)}
-          sx={{ width: 160 }}
-        />
-        <TextField
-          label="Min range %"
-          value={minRangeText}
-          onChange={(event) => setMinRangeText(event.target.value)}
-          sx={{ width: 120 }}
-        />
+        {!isTrade && (
+          <>
+            <TextField
+              label="Days traded %"
+              value={minDaysText}
+              onChange={(event) => setMinDaysText(event.target.value)}
+              sx={{ width: 130 }}
+            />
+            <TextField
+              label="Min M ISK/day"
+              value={minIskText}
+              onChange={(event) => setMinIskText(event.target.value)}
+              sx={{ width: 160 }}
+            />
+            <TextField
+              label="Min range %"
+              value={minRangeText}
+              onChange={(event) => setMinRangeText(event.target.value)}
+              sx={{ width: 120 }}
+            />
+          </>
+        )}
         <ToggleButtonGroup
           exclusive
           color="primary"
@@ -139,14 +158,19 @@ export default function MarketHistoryScanPage() {
             <ToggleButton key={days} value={days}>{days}d</ToggleButton>
           ))}
         </ToggleButtonGroup>
-        <Typography variant="body2" color="text.secondary">
-          The Forge
-          {data.asOfDate !== '' ? ` · ${formatDay(data.asOfDate)}` : ''}
-          {visible.length === rows.length
-            ? ` · ${formatNumber(rows.length)} types`
-            : ` · ${formatNumber(visible.length)} of ${formatNumber(rows.length)} types`}
-        </Typography>
+        {isTrade
+          ? <TradeScanSummary state={trade} />
+          : (
+            <Typography variant="body2" color="text.secondary">
+              The Forge
+              {data.asOfDate !== '' ? ` · ${formatDay(data.asOfDate)}` : ''}
+              {visible.length === rows.length
+                ? ` · ${formatNumber(rows.length)} types`
+                : ` · ${formatNumber(visible.length)} of ${formatNumber(rows.length)} types`}
+            </Typography>
+          )}
       </Box>
+      {isTrade && <TradeScanControls state={trade} />}
       <Tabs
         sx={{ flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}
         value={tab}
@@ -155,6 +179,7 @@ export default function MarketHistoryScanPage() {
         <Tab label="Items" value={ScanTab.ITEMS} />
         <Tab label="This week" value={ScanTab.WEEK} />
         <Tab label="Chart" value={ScanTab.CHART} />
+        <Tab label="Trade" value={ScanTab.TRADE} />
       </Tabs>
       {tab === ScanTab.ITEMS && (
         <ScanItemsTab rows={visible} onOpen={openType} />
@@ -164,6 +189,9 @@ export default function MarketHistoryScanPage() {
       )}
       {tab === ScanTab.CHART && (
         <ScanChartTab rows={visible} onOpen={openType} />
+      )}
+      {isTrade && (
+        <TradeScanTab state={trade} onOpen={openType} />
       )}
     </WorkspacePage>
   );

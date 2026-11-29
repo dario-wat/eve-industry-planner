@@ -13,6 +13,8 @@ export class MarketHistorySummary extends Model {
   declare median_range: number | null;
   declare isk_weighted_range: number | null;
   declare median_price_in_range: number | null;
+  declare median_low: number | null;
+  declare median_high: number | null;
   declare as_of_date: string;
 }
 
@@ -40,6 +42,8 @@ export const marketHistorySummaryModelDefine = (sequelize: Sequelize) =>
       median_range: DataTypes.DOUBLE,
       isk_weighted_range: DataTypes.DOUBLE,
       median_price_in_range: DataTypes.DOUBLE,
+      median_low: DataTypes.DOUBLE,
+      median_high: DataTypes.DOUBLE,
       as_of_date: DataTypes.DATEONLY,
     },
     {

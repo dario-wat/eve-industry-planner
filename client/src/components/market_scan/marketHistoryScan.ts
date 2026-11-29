@@ -17,6 +17,8 @@ export type ScanRow = {
   daysShare: number;
   medianRange: number | null;
   medianPriceInRange: number | null;
+  medianLow: number | null;
+  medianHigh: number | null;
 };
 
 type ScanFilters = {
@@ -48,6 +50,8 @@ export function rowsForWindow(data: MarketHistoryScanRes, windowDays: ScanWindow
       daysShare: window.daysTraded / windowDays,
       medianRange: window.medianRange,
       medianPriceInRange: window.medianPriceInRange,
+      medianLow: window.medianLow,
+      medianHigh: window.medianHigh,
     });
   }
   return rows;
@@ -146,7 +150,7 @@ export function scatterPoints(rows: ScanRow[]): ScatterPoint[] {
   return points;
 }
 
-function parseFloor(text: string): number | null {
+export function parseFloor(text: string): number | null {
   const trimmed = text.trim();
   if (trimmed === '') {
     return null;

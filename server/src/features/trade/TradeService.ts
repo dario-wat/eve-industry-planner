@@ -1,11 +1,22 @@
 import { Service } from 'typedi';
-import { TradeBookRes, TradeFeeRatesRes } from '@internal/shared';
+import memoize from 'memoizee';
+import { TradeBookRes, TradeFeeRatesRes, TradeScanRes } from '@internal/shared';
 import ActorContext from '../../core/actor_context/ActorContext';
 import CharacterContextService from '../character_context/CharacterContextService';
 import TradeSettingsService from '../trade_settings/TradeSettingsService';
 import LocationNameService from '../../core/query/LocationNameService';
 import FeeResolverService from '../fees/FeeResolverService';
-import { genStoredBook } from '../market_order_book/storedBook';
+import { genStoredBook, genStoredScanBook } from '../market_order_book/storedBook';
+import MarketHistorySummaryService, {
+  CANDIDATE_MIN_DAYS_TRADED,
+  CANDIDATE_MIN_MEDIAN_DAILY_ISK,
+  CANDIDATE_WINDOW_DAYS,
+} from '../market_history/MarketHistorySummaryService';
+import { THE_FORGE } from '../../const/IDs';
+import { tradeScanItems } from './tradeScan';
+
+/** The book changes once per 5-minute poll; a short cache spares reloading it on every visit. */
+const SCAN_CACHE_MS = 60_000;
 
 @Service()
 export default class TradeService {
@@ -15,7 +26,14 @@ export default class TradeService {
     private readonly feeResolver: FeeResolverService,
     private readonly tradeSettingsService: TradeSettingsService,
     private readonly locationNameService: LocationNameService,
-  ) { }
+    private readonly marketHistorySummaryService: MarketHistorySummaryService,
+  ) {
+    this.genScanAt = memoize(this.genScanAt.bind(this), {
+      primitive: true,
+      promise: true,
+      maxAge: SCAN_CACHE_MS,
+    });
+  }
 
   /** The account's buy and sell stations, and fee rates there for each selected character. */
   public async genxFeeRates(actorContext: ActorContext): Promise<TradeFeeRatesRes> {
@@ -58,5 +76,22 @@ export default class TradeService {
       orders.map((order) => order.locationId),
     );
     return { observedAt, locationNames, orders };
+  }
+
+  /** Every candidate's competing buy and sell orders at the account's sell station. */
+  public async genxScan(actorContext: ActorContext): Promise<TradeScanRes> {
+    const station = await this.tradeSettingsService.genxTradingStation(actorContext);
+    return await this.genScanAt(station.locationId, station.systemId);
+  }
+
+  private async genScanAt(locationId: number, systemId: number): Promise<TradeScanRes> {
+    const typeIds = await this.marketHistorySummaryService.genCandidateTypeIds(
+      THE_FORGE,
+      CANDIDATE_WINDOW_DAYS,
+      CANDIDATE_MIN_DAYS_TRADED,
+      CANDIDATE_MIN_MEDIAN_DAILY_ISK,
+    );
+    const { orders, observedAt } = await genStoredScanBook(locationId, typeIds);
+    return { observedAt, items: tradeScanItems(orders, { locationId, systemId }) };
   }
 }

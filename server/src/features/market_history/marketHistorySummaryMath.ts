@@ -27,6 +27,8 @@ type MarketHistorySummaryValues = {
   medianRange: number | null;
   iskWeightedRange: number | null;
   medianPriceInRange: number | null;
+  medianLow: number | null;
+  medianHigh: number | null;
   asOfDate: string;
 };
 
@@ -37,6 +39,8 @@ type FilledDay = {
   iskVolume: number;
   rangeRatio: number | null;
   priceInRange: number | null;
+  low: number | null;
+  high: number | null;
 };
 
 /**
@@ -119,6 +123,8 @@ function summarizeWindow(days: FilledDay[], windowDays: number): Omit<
     medianRange: median(numbers(current, (day) => day.rangeRatio)),
     iskWeightedRange: weightedRange(current),
     medianPriceInRange: median(numbers(current, (day) => day.priceInRange)),
+    medianLow: median(numbers(current, (day) => day.low)),
+    medianHigh: median(numbers(current, (day) => day.high)),
   };
 }
 
@@ -133,6 +139,8 @@ function tradedDay(row: SummaryHistoryRow): FilledDay {
     iskVolume: row.volume * row.average,
     rangeRatio: tradedWithPrices ? (high - low) / high : null,
     priceInRange: high > low ? (row.average - low) / (high - low) : null,
+    low: tradedWithPrices ? low : null,
+    high: tradedWithPrices ? high : null,
   };
 }
 
@@ -144,6 +152,8 @@ function emptyDay(): FilledDay {
     iskVolume: 0,
     rangeRatio: null,
     priceInRange: null,
+    low: null,
+    high: null,
   };
 }
 

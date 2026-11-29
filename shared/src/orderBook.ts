@@ -25,7 +25,7 @@ export function tradeHubJumps(fromSystemId: number, toSystemId: number): number 
 
 /** Whether a seller at `station` can sell into this buy order. */
 export function buyOrderReaches(
-  order: TradeBookOrderRes,
+  order: Pick<TradeBookOrderRes, 'range' | 'locationId' | 'systemId'>,
   station: TradeStation,
   jumps: JumpCount = tradeHubJumps,
 ): boolean {

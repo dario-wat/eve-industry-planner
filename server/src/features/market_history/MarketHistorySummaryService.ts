@@ -230,6 +230,8 @@ export default class MarketHistorySummaryService {
             median_range: summary.medianRange,
             isk_weighted_range: summary.iskWeightedRange,
             median_price_in_range: summary.medianPriceInRange,
+            median_low: summary.medianLow,
+            median_high: summary.medianHigh,
             as_of_date: summary.asOfDate,
           })),
           { transaction },
@@ -293,6 +295,8 @@ function toScanWindow(record: MarketHistorySummary): MarketHistoryScanWindowRes 
     medianRange: record.median_range,
     iskWeightedRange: record.isk_weighted_range,
     medianPriceInRange: record.median_price_in_range,
+    medianLow: record.median_low,
+    medianHigh: record.median_high,
   };
 }
 
