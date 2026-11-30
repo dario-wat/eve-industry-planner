@@ -34,6 +34,7 @@ From the repo root:
 - `npm run load-sde`: load SDE YAML from `sde/` into the `sde_*` tables (`SDE_LOAD_QUIET=1` to silence).
 - `npm run sync-market-history -- [--region <id>] [--type-ids 34,44992 | --candidates]`: ESI market history → `esi_market_history_daily`, then rebuilds `derived_market_history_summary` (default region The Forge, default all tradeable types). `--candidates` limits it to candidates (see `docs/market.md`).
 - `npm run sync-region-market-orders`: snapshot the Jita and Perimeter order books, diff against `esi_market_order_open`, add traded volume per day, type and side to `derived_market_trade_daily`, record changes in `derived_market_order_event` (30 days) and vanished orders with evidence in `derived_market_order_close` (1 year), and write each candidate's best price, order count and depth per side at Jita 4-4 and the Perimeter structures to `derived_market_quote` when they change (kept indefinitely).
+- `npm run reconcile-trade-daily -- [--day YYYY-MM-DD]`: classifies a day's vanished orders as filled / cancelled / unknown (score at first miss, capped by that day's ESI history) and rebuilds the day's `filled_*` / `cancelled_*` rollup columns. Default is yesterday; runs on the Pi at 12:30 UTC.
 - `npm run deploy-pi`: after a push, deploys `main` to the Pi (`deploy/pi/deploy.sh`: pull, check `.env` keys, rebuild, restart the server, install job timers). Scheduled jobs run only on the Pi (`deploy/pi/README.md`).
 - `run.ps1`: starts server and client (for the user, not agents).
 

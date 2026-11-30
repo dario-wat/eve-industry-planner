@@ -18,6 +18,11 @@ export class MarketTradeDaily extends Model {
   declare closed_volume: number;
   declare closed_isk: number;
   declare closed_count: number;
+  declare filled_volume: number;
+  declare filled_isk: number;
+  declare filled_count: number;
+  declare cancelled_volume: number;
+  declare cancelled_count: number;
 }
 
 export const marketTradeDailyModelDefine = (sequelize: Sequelize) =>
@@ -43,6 +48,11 @@ export const marketTradeDailyModelDefine = (sequelize: Sequelize) =>
       closed_volume: DataTypes.BIGINT,
       closed_isk: DataTypes.DOUBLE,
       closed_count: DataTypes.INTEGER,
+      filled_volume: { type: DataTypes.BIGINT, allowNull: false, defaultValue: 0 },
+      filled_isk: { type: DataTypes.DOUBLE, allowNull: false, defaultValue: 0 },
+      filled_count: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+      cancelled_volume: { type: DataTypes.BIGINT, allowNull: false, defaultValue: 0 },
+      cancelled_count: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     },
     {
       sequelize,

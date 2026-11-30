@@ -22,7 +22,13 @@ export type OpenOrder = OrderBookEntry & {
   missing: boolean;
 };
 
-export type OrderBookEventKind = 'appeared' | 'traded' | 'repriced' | 'expired' | 'ambiguous';
+export type OrderBookEventKind =
+  | 'appeared'
+  | 'traded'
+  | 'repriced'
+  | 'expired'
+  | 'immediate'
+  | 'ambiguous';
 
 export type OrderBookEvent = {
   kind: OrderBookEventKind;
@@ -105,7 +111,7 @@ export function diffOrderBook(
       missed.push(prior);
       continue;
     }
-    const kind = isExpired(prior, observedAt) ? 'expired' : 'ambiguous';
+    const kind = closeKind(prior, observedAt);
     events.push(event(kind, prior, null, null));
     deletedIds.push(orderId);
   }
@@ -137,6 +143,14 @@ function firstById<T extends { orderId: number }>(orders: readonly T[]): Map<num
     }
   }
   return byId;
+}
+
+/** Zero-duration orders show for a moment with a fill already on them; never expiries. */
+function closeKind(order: OrderBookEntry, observedAt: Date): OrderBookEventKind {
+  if (order.duration === 0) {
+    return 'immediate';
+  }
+  return isExpired(order, observedAt) ? 'expired' : 'ambiguous';
 }
 
 function isExpired(order: OrderBookEntry, observedAt: Date): boolean {

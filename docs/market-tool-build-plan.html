@@ -155,7 +155,7 @@
 <div class="wrap">
 
 <h1>EVE market and trading tool — greenfield build plan</h1>
-<p class="lede">Thirty-seven proposed tools across seven layers for a station-trading-first market analysis and prediction application, ordered so each layer depends only on the ones above it. Game mechanics verified against CCP documentation and the EVE University wiki as of September 2026.</p>
+<p class="lede">Thirty-nine proposed tools across seven layers for a station-trading-first market analysis and prediction application, ordered so each layer depends only on the ones above it. Game mechanics verified against CCP documentation and the EVE University wiki as of September 2026.</p>
 
 <div class="note">
   <h3>The decision that determines your ceiling</h3>
@@ -276,7 +276,7 @@
     <tr><td>1</td><td>Substrate only</td><td>Book snapshotter and differ, history warehouse, SDE service. Quote series is deferred. Ship no UI. Every week you delay the differ is a week of history you can never recover.</td></tr>
     <tr><td>2</td><td>Fee engine and item page</td><td>Fee resolver, profitability calculator, depth-aware pricer, item deep-dive workbench. First genuinely useful screen, and it validates that the substrate is correct.</td></tr>
     <tr><td>3</td><td>Scanners</td><td>Liquidity classifier, station-trading scanner, competition meter, volume-balance screen, spike detector. By now you have enough stored history for these to be meaningful.</td></tr>
-    <tr><td>4</td><td>Workflow and P&amp;L</td><td>Order monitor, relist decision engine, FIFO cost basis, realized P&amp;L, daily worklist. This is where the tool starts saving you hours rather than just informing you.</td></tr>
+    <tr><td>4</td><td>Workflow and P&amp;L</td><td>Order monitor, relist decision engine, FIFO cost basis, realized P&amp;L, daily worklist, weekly order review. This is where the tool starts saving you hours rather than just informing you.</td></tr>
     <tr><td>5</td><td>Prediction and validation</td><td>Fill-probability model, margin persistence, backtester, scorecard. Needs several months of accumulated substrate to be worth anything at all.</td></tr>
   </tbody>
 </table>
@@ -544,6 +544,17 @@ const LAYERS = [
     why: "Reduces the whole operation to working down a list. Generating multibuy strings and quickbar-importable item lists removes the retyping that makes the daily loop tedious, which is the actual reason people abandon station trading.",
     inputs: "Relist decisions plus new opportunities plus expiring orders.",
     output: "A prioritized action list with copy-paste payloads." },
+  { name: "Weekly order review", tier: "Core",
+    one: "A once-a-week pass over every open order and held stack, sorted so the few that need a decision come first.",
+    why: "Fits a relaxed style: orders are placed near the top, and an outbid order is left in place as a ladder rung instead of being chased daily. Nothing needs attention most days. Once a week the useful questions are which rungs will realistically never fill, which items have more buys open than can be sold, and which stock has sat too long. This screen answers those without a daily list to maintain.",
+    inputs: "Order monitor output, daily history and the inferred trade ledger (traded price range per side), FIFO cost basis and stock age, relist cost model.",
+    output: "Per order: distance from the best price, days since it last filled or was outbid, and the chance it fills within 30 days given where the item actually traded. Per item: open buy units plus stock against expected sales over the holding window, escrow and stock value tied up, and the age of the oldest lot. Flags: unlikely to fill within a month (reprice or cancel, with the modify fee shown), over-committed (stop adding buys), and aging stock (consider selling at break-even).",
+    trap: "A rung far from the top is not stale by itself: deep buy orders exist to catch dips. Judge it against the traded price range over recent weeks, not against today's best price." },
+  { name: "Batch order planner", tier: "Advanced",
+    one: "Propose a set of new buy orders across several items at once, and sell orders for stock on hand, with price and quantity for each.",
+    why: "Replaces sizing each order by feel with a list made from per-side traded volume, recent price range, open orders and capital. The game cannot place several market orders in one action (multibuy only takes existing orders), so the output is a list to enter quickly, not an automated submission.",
+    inputs: "Station-trading scanner, position sizer, fill-probability model, current orders and assets.",
+    output: "A list of orders (item, side, price, quantity, expected time to fill), with the total escrow and broker fees." },
   { name: "Order layering planner", tier: "Advanced",
     one: "Split a position across k orders so you always hold one off cooldown.",
     why: "A direct exploit of the five-minute modify timer. With a single order, a competitor who undercuts you thirty seconds after your reprice leaves you stranded for four and a half minutes. Holding several staggered orders means you always have one available to reprice.",

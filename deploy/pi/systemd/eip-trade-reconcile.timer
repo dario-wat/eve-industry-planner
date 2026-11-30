@@ -1,0 +1,10 @@
+[Unit]
+Description=Classify yesterday's vanished orders against market history
+
+[Timer]
+OnCalendar=*-*-* 12:30:00 UTC
+Persistent=true
+Unit=eip-job@trade-reconcile.service
+
+[Install]
+WantedBy=timers.target

@@ -1,11 +1,18 @@
 import { DataTypes, Model, Sequelize } from 'sequelize';
 
-export type MarketOrderCloseStatus = 'pending' | 'reappeared' | 'expired' | 'ambiguous';
+export type MarketOrderCloseStatus =
+  | 'pending'
+  | 'reappeared'
+  | 'expired'
+  | 'immediate'
+  | 'ambiguous';
 
 /**
  * One row per time an order went missing. The evidence describes the poll that
  * first missed it against the poll before, for the same type and location.
- * outcome, score, reason, and rule_version stay null until classified.
+ * Score, reason, and rule_version are set at the first miss; outcome when the
+ * close resolves. The nightly reconcile re-scores ambiguous closes and may move
+ * the outcome, noting why in adjustment.
  */
 export class MarketOrderClose extends Model {
   declare order_id: number;
@@ -41,6 +48,7 @@ export class MarketOrderClose extends Model {
   declare outcome: string | null;
   declare score: number | null;
   declare reason: string | null;
+  declare adjustment: string | null;
   declare rule_version: number | null;
 }
 
@@ -83,6 +91,7 @@ export const marketOrderCloseModelDefine = (sequelize: Sequelize) =>
       outcome: DataTypes.STRING(16),
       score: DataTypes.DOUBLE,
       reason: DataTypes.STRING(64),
+      adjustment: DataTypes.STRING(16),
       rule_version: DataTypes.INTEGER,
     },
     {

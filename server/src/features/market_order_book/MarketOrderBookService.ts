@@ -24,6 +24,19 @@ import {
   diffOrderBook,
 } from './diffOrderBook';
 import { CloseEvidence, closeEvidence } from './closeEvidence';
+import {
+  CANCELLED_SCORE,
+  CLOSE_RULE_VERSION,
+  FILLED_SCORE,
+  TypeVolume,
+  scoreClose,
+} from './closeScore';
+import {
+  ROLLUP_OUTCOME_ADD,
+  ROLLUP_OUTCOME_COLUMNS,
+  ROLLUP_OUTCOME_SELECT,
+} from './TradeReconcileService';
+import { genTypeVolumes } from './typeVolumes';
 import { MarketOrderClose, MarketOrderCloseStatus } from './MarketOrderClose';
 import { MarketOrderEvent } from './MarketOrderEvent';
 import { MarketOrderOpen } from './MarketOrderOpen';
@@ -79,6 +92,7 @@ const EVENT_KINDS: readonly OrderBookEventKind[] = [
   'traded',
   'repriced',
   'expired',
+  'immediate',
   'ambiguous',
 ];
 
@@ -260,6 +274,7 @@ export default class MarketOrderBookService {
     }
 
     const dailyRows = dailyTradeRows(events);
+    const typeVolumes = await genTypeVolumes(closes.map((close) => close.evidence.order.typeId));
     const quoteTypeIds = await this.genQuoteTypeIds();
     const quotes = changedQuotes(
       bookQuotes(
@@ -274,6 +289,7 @@ export default class MarketOrderBookService {
       observedAt,
       dailyRows,
       { events, inserted, updated, deletedIds, closes, reappearedIds, quotes },
+      typeVolumes,
     );
     const pruned = await this.genPruneOldRows(observedAt);
     return {
@@ -508,6 +524,7 @@ export default class MarketOrderBookService {
     observedAt: Date,
     dailyRows: readonly DailyTradeRow[],
     changes: OrderBookChanges,
+    typeVolumes: Map<number, TypeVolume>,
   ): Promise<void> {
     const { events, inserted, updated, deletedIds, closes, reappearedIds, quotes } = changes;
     const sequelize = MarketOrderOpen.sequelize;
@@ -519,22 +536,34 @@ export default class MarketOrderBookService {
     const insertedRows = inserted.map((order) => openOrderRow(regionId, observedAt, order));
     const updatedRows = updated.map((order) => openOrderRow(regionId, observedAt, order));
     const eventRows = events.map((item) => eventRow(observedAt, item));
-    const closeRows = closes.map((close) => closeRow(observedAt, close));
+    const closeRows = closes.map((close) => {
+      const row = closeRow(observedAt, close);
+      const { score, reason } = scoreClose(row, typeVolumes.get(row.type_id));
+      return { ...row, score, reason, rule_version: CLOSE_RULE_VERSION };
+    });
     const quoteRows = quotes.map((quote) => quoteRow(observedAt, quote));
-    const resolved: [MarketOrderCloseStatus, number[]][] = [
-      ['reappeared', reappearedIds],
-      ['expired', eventOrderIds(events, 'expired')],
-      ['ambiguous', eventOrderIds(events, 'ambiguous')],
+    const resolved: [MarketOrderCloseStatus, number[], unknown][] = [
+      ['reappeared', reappearedIds, null],
+      ['expired', eventOrderIds(events, 'expired'), 'expired'],
+      ['immediate', eventOrderIds(events, 'immediate'), 'immediate'],
+      [
+        'ambiguous',
+        eventOrderIds(events, 'ambiguous'),
+        sequelize.literal(
+          `CASE WHEN score >= ${FILLED_SCORE} THEN 'filled' ` +
+          `WHEN score <= ${CANCELLED_SCORE} THEN 'cancelled' ELSE 'unknown' END`,
+        ),
+      ],
     ];
 
     await sequelize.transaction(async (transaction) => {
       for (const rows of chunk(eventRows, WRITE_CHUNK)) {
         await MarketOrderEvent.bulkCreate(rows, { transaction });
       }
-      for (const [status, orderIds] of resolved) {
+      for (const [status, orderIds, outcome] of resolved) {
         for (const ids of chunk(orderIds, WRITE_CHUNK)) {
           await MarketOrderClose.update(
-            { status, resolved_at: observedAt },
+            { status, resolved_at: observedAt, outcome },
             { where: { order_id: { [Op.in]: ids }, status: 'pending' }, transaction },
           );
         }
@@ -560,6 +589,24 @@ export default class MarketOrderBookService {
           transaction,
         });
       }
+      // After the event upsert, so every resolved close already has its daily row.
+      await sequelize.query(
+        `INSERT INTO ${MarketTradeDaily.tableName} ` +
+        `(day, type_id, is_buy, ${ROLLUP_OUTCOME_COLUMNS}) ` +
+        `SELECT :day, type_id, is_buy, ${ROLLUP_OUTCOME_SELECT} ` +
+        `FROM ${MarketOrderClose.tableName} WHERE status = 'ambiguous' ` +
+        'AND first_missed_at >= :lookback AND resolved_at = :observedAt ' +
+        "AND outcome IN ('filled', 'cancelled') GROUP BY type_id, is_buy " +
+        `ON DUPLICATE KEY UPDATE ${ROLLUP_OUTCOME_ADD}`,
+        {
+          replacements: {
+            day,
+            observedAt,
+            lookback: new Date(observedAt.getTime() - DAY_MS),
+          },
+          transaction,
+        },
+      );
       for (const rows of chunk(quoteRows, WRITE_CHUNK)) {
         await MarketQuote.bulkCreate(rows, { transaction });
       }
