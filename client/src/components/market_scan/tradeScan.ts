@@ -1,6 +1,8 @@
 import { FeeRates, relistBudget, roundTrip, TradeScanRes } from '@internal/shared';
 import { ScanRow } from './marketHistoryScan';
 
+export type TradeTier = 'good' | 'middle' | 'bad';
+
 export type TradeRow = {
   typeId: number;
   name: string;
@@ -109,4 +111,37 @@ export function filterTradeRows(rows: readonly TradeRow[], filters: TradeFilters
     (filters.minMargin == null || row.margin >= filters.minMargin)
     && (filters.minProfitPerDay == null || row.profitPerDay >= filters.minProfitPerDay)
     && (filters.minUnitsPerDay == null || row.unitsPerDay >= filters.minUnitsPerDay));
+}
+
+export const RELISTS_GOOD = 5;
+export const RELISTS_BAD = 2;
+export const ORDERS_GOOD = 5;
+export const ORDERS_BAD = 20;
+export const DEPTH_DAYS_GOOD = 1;
+export const DEPTH_DAYS_BAD = 3;
+
+/** By the side with fewer relists. */
+export function relistsTier(row: TradeRow): TradeTier | null {
+  if (row.maxBuyRelists === null || row.maxSellRelists === null) {
+    return null;
+  }
+  const fewest = Math.min(row.maxBuyRelists, row.maxSellRelists);
+  return fewest >= RELISTS_GOOD ? 'good' : fewest <= RELISTS_BAD ? 'bad' : 'middle';
+}
+
+/** By the side with more orders. */
+export function ordersTier(row: TradeRow): TradeTier {
+  const most = Math.max(row.buyOrders, row.sellOrders);
+  return most <= ORDERS_GOOD ? 'good' : most >= ORDERS_BAD ? 'bad' : 'middle';
+}
+
+/** Days of market volume within 1% of the best price, on the deeper side. */
+export function depthDays(row: TradeRow): number {
+  const deepest = Math.max(row.buyDepth, row.sellDepth);
+  return row.medianUnits > 0 ? deepest / row.medianUnits : Infinity;
+}
+
+export function depthTier(row: TradeRow): TradeTier {
+  const days = depthDays(row);
+  return days <= DEPTH_DAYS_GOOD ? 'good' : days > DEPTH_DAYS_BAD ? 'bad' : 'middle';
 }

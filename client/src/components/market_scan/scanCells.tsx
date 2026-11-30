@@ -6,7 +6,11 @@ export function ItemCell(props: { typeId: number; categoryId: number | null; nam
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, overflow: 'hidden' }}>
       <EveIcon typeId={props.typeId} categoryId={props.categoryId ?? 0} size={24} />
-      <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <Box
+        component="span"
+        title={props.name}
+        sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+      >
         {props.name}
       </Box>
     </Box>
