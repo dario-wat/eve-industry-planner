@@ -15,6 +15,7 @@ import EveIconAndName from 'components/util/EveIconAndName';
 import WorkspacePage, { WorkspaceSection } from 'components/util/WorkspacePage';
 import Stat from 'components/util/Stat';
 import { sideColor, SideChip } from 'components/market_history/tradeVisuals';
+import { smallGridSx } from 'components/util/dataGridStyles';
 
 type Order = MarketOrdersRes[number];
 
@@ -188,6 +189,7 @@ function OrdersSection(props: {
         disableRowSelectionOnClick
         disableColumnMenu
         sx={{
+          ...smallGridSx,
           '& .order-outbid': {
             bgcolor: alpha(theme.palette.warning.main, 0.08),
             '&:hover': { bgcolor: alpha(theme.palette.warning.main, 0.14) },

@@ -4,6 +4,7 @@ import { formatIsk, formatNumber } from 'common/format';
 import EveIconAndName from 'components/util/EveIconAndName';
 import { format } from 'date-fns';
 import { Transaction } from './transactionAggregate';
+import { smallGridSx } from 'components/util/dataGridStyles';
 
 const columns: GridColDef<Transaction>[] = [
   {
@@ -79,6 +80,7 @@ export default function AllMarketTransactionsDataGrid(props: { transactions: Tra
       density="compact"
       disableRowSelectionOnClick
       disableColumnMenu
+      sx={smallGridSx}
     />
   );
 }

@@ -28,6 +28,7 @@ import { PanelLoading, profitColor, sideColor } from 'components/market_history/
 import { ScanRow, parseFloor, parseIskMillions, parsePercent } from './marketHistoryScan';
 import { ItemCell } from './scanCells';
 import { TradeRow, filterTradeRows, tradeRows } from './tradeScan';
+import { smallGridSx } from 'components/util/dataGridStyles';
 
 const DEFAULT_VOLUME_SHARE_TEXT = '10';
 const DEFAULT_MIN_UNITS_TEXT = '1';
@@ -342,7 +343,7 @@ export default function TradeScanTab(props: {
             sorting: { sortModel: [{ field: 'profitPerDay', sort: 'desc' }] },
           }}
           onRowClick={(params) => props.onOpen(params.row.typeId)}
-          sx={{ '& .MuiDataGrid-row': { cursor: 'pointer' } }}
+          sx={{ ...smallGridSx, '& .MuiDataGrid-row': { cursor: 'pointer' } }}
         />
       </WorkspaceFill>
     </>

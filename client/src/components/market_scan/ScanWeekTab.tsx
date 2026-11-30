@@ -6,6 +6,7 @@ import { formatIsk } from 'common/format';
 import { WorkspaceSection } from 'components/util/WorkspacePage';
 import { ScanRow, WeekMove, weekMoves } from './marketHistoryScan';
 import { ItemCell, SignedPercent } from './scanCells';
+import { smallGridSx } from 'components/util/dataGridStyles';
 
 const columns: GridColDef<WeekMove>[] = [
   {
@@ -83,7 +84,7 @@ function WeekGrid(props: {
         sorting: { sortModel: [{ field: 'priceChange', sort: props.priceSort }] },
       }}
       onRowClick={(params) => props.onOpen(params.row.typeId)}
-      sx={{ '& .MuiDataGrid-row': { cursor: 'pointer' } }}
+      sx={{ ...smallGridSx, '& .MuiDataGrid-row': { cursor: 'pointer' } }}
     />
   );
 }

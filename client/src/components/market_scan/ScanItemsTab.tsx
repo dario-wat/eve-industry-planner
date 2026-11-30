@@ -9,6 +9,7 @@ import {
 import { WorkspaceFill } from 'components/util/WorkspacePage';
 import { ScanRow } from './marketHistoryScan';
 import { ItemCell, SignedPercent } from './scanCells';
+import { smallGridSx } from 'components/util/dataGridStyles';
 
 const columns: GridColDef<ScanRow>[] = [
   {
@@ -82,7 +83,7 @@ export default function ScanItemsTab(props: { rows: ScanRow[]; onOpen: (typeId: 
           sorting: { sortModel: [{ field: 'medianIsk', sort: 'desc' }] },
         }}
         onRowClick={(params) => props.onOpen(params.row.typeId)}
-        sx={{ '& .MuiDataGrid-row': { cursor: 'pointer' } }}
+        sx={{ ...smallGridSx, '& .MuiDataGrid-row': { cursor: 'pointer' } }}
       />
     </WorkspaceFill>
   );

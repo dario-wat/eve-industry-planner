@@ -4,6 +4,7 @@ import { formatIsk, formatMaybe, formatNumber, formatShare } from 'common/format
 import EveIconAndName from 'components/util/EveIconAndName';
 import { profitColor } from 'components/market_history/tradeVisuals';
 import { ItemAggregate } from './transactionAggregate';
+import { smallGridSx } from 'components/util/dataGridStyles';
 
 function numberColumn(
   field: keyof ItemAggregate,
@@ -98,6 +99,7 @@ export default function AggregatedTransactionsDataGrid(props: { items: ItemAggre
       density="compact"
       disableRowSelectionOnClick
       disableColumnMenu
+      sx={smallGridSx}
     />
   );
 }
