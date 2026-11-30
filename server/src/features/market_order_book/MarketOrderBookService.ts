@@ -62,8 +62,13 @@ const WRITE_CHUNK = 1000;
 const READ_CHUNK = 50_000;
 
 const SNAPSHOT_ATTEMPTS = 3;
-/** A pull takes 30-60 s; one that would cross ESI's refresh waits for it instead. */
-const REFRESH_MARGIN_MS = 60_000;
+/**
+ * A pull that would cross ESI's refresh waits for it instead. The region book
+ * (~420 pages) takes 30-60 s; a structure book of a few pages takes seconds.
+ */
+const REFRESH_MARGIN_MAX_MS = 60_000;
+const REFRESH_MARGIN_BASE_MS = 5_000;
+const REFRESH_MARGIN_PER_PAGE_MS = 150;
 const REFRESH_SETTLE_MS = 2_000;
 const MAX_REFRESH_WAIT_MS = 5 * 60_000;
 /** ESI 5xx on a single page is usually a transient timeout. */
@@ -362,7 +367,11 @@ export default class MarketOrderBookService {
 
     const probe = await fetchWithRetry(1);
     let refreshWaitMs = 0;
-    if (probe.expiresInMs !== null && probe.expiresInMs < REFRESH_MARGIN_MS) {
+    const margin = Math.min(
+      REFRESH_MARGIN_MAX_MS,
+      REFRESH_MARGIN_BASE_MS + probe.pages * REFRESH_MARGIN_PER_PAGE_MS,
+    );
+    if (probe.expiresInMs !== null && probe.expiresInMs < margin) {
       refreshWaitMs = Math.min(
         Math.max(0, probe.expiresInMs) + REFRESH_SETTLE_MS,
         MAX_REFRESH_WAIT_MS,
