@@ -123,6 +123,8 @@ async function genxSync() {
     keptOrders: result.keptOrders,
     snapshotAt: result.snapshotAt,
     mixedSnapshots: result.mixedSnapshots,
+    refreshWaitMs: result.refreshWaitMs,
+    pageRetries: result.pageRetries,
     dailyRowsWritten: result.dailyRowsWritten,
     quoteTypes: result.quoteTypes,
     quotesWritten: result.quotesWritten,

@@ -51,6 +51,13 @@ function parseNumberHeader(headers: Headers, name: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/** Measured against the server's own clock, so local clock skew does not matter. */
+function expiresInMs(headers: Headers): number | null {
+  const expires = Date.parse(headers.get('expires') ?? '');
+  const date = Date.parse(headers.get('date') ?? '');
+  return Number.isNaN(expires) || Number.isNaN(date) ? null : expires - date;
+}
+
 async function readEsiErrorMessage(response: Response): Promise<string | null> {
   try {
     const body: unknown = await response.json();
@@ -129,5 +136,6 @@ export async function esiRequestPage<T>(
     data: response.data,
     pages: pages !== null && pages >= 1 ? pages : 1,
     lastModified: response.headers.get('last-modified'),
+    expiresInMs: expiresInMs(response.headers),
   };
 }

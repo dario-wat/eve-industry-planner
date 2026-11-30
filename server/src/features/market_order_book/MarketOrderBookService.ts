@@ -2,6 +2,7 @@ import { Service } from 'typedi';
 import { range } from 'lodash';
 import { Op, QueryTypes } from 'sequelize';
 import { chunk } from 'underscore';
+import { EsiError } from 'eve-esi';
 import type { EsiMarketOrder, EsiPage } from 'eve-esi';
 import EsiQueryService from '../../core/esi/EsiQueryService';
 import {
@@ -61,6 +62,13 @@ const WRITE_CHUNK = 1000;
 const READ_CHUNK = 50_000;
 
 const SNAPSHOT_ATTEMPTS = 3;
+/** A pull takes 30-60 s; one that would cross ESI's refresh waits for it instead. */
+const REFRESH_MARGIN_MS = 60_000;
+const REFRESH_SETTLE_MS = 2_000;
+const MAX_REFRESH_WAIT_MS = 5 * 60_000;
+/** ESI 5xx on a single page is usually a transient timeout. */
+const PAGE_ATTEMPTS = 3;
+const PAGE_RETRY_BASE_MS = 1_000;
 
 const EVENT_RETENTION_DAYS = 30;
 const CLOSE_RETENTION_DAYS = 365;
@@ -107,6 +115,8 @@ type OrderBookSnapshot = {
   orders: OpenOrder[];
   lastModified: string | null;
   mixedAttempts: number;
+  refreshWaitMs: number;
+  pageRetries: number;
 };
 
 type StoredBook = {
@@ -146,6 +156,9 @@ export type RegionOrderBookSyncResult = {
   snapshotAt: string | null;
   /** Books fetched again because their pages came from different snapshots. */
   mixedSnapshots: number;
+  /** Time spent waiting for ESI's refresh before pulling. */
+  refreshWaitMs: number;
+  pageRetries: number;
   dailyRowsWritten: number;
   quoteTypes: number;
   quotesWritten: number;
@@ -217,6 +230,8 @@ export default class MarketOrderBookService {
     const region = await this.genxRegionOrderBook(regionId, onProgress);
     const fetched = region.orders;
     let mixedSnapshots = region.mixedAttempts;
+    let refreshWaitMs = region.refreshWaitMs;
+    let pageRetries = region.pageRetries;
     const structureBooks: { locationId: number; orders: OpenOrder[] }[] = [];
     const structureFetches: StructureOrderBookFetch[] = [];
     for (const locationId of STRUCTURE_LOCATION_IDS) {
@@ -224,6 +239,8 @@ export default class MarketOrderBookService {
         const book = await this.genxStructureOrderBook(locationId, onProgress);
         structureBooks.push({ locationId, orders: book.orders });
         mixedSnapshots += book.mixedAttempts;
+        refreshWaitMs += book.refreshWaitMs;
+        pageRetries += book.pageRetries;
       } catch (error) {
         structureFetches.push(structureFetch(
           locationId,
@@ -299,6 +316,8 @@ export default class MarketOrderBookService {
       structureFetches,
       snapshotAt: region.lastModified,
       mixedSnapshots,
+      refreshWaitMs,
+      pageRetries,
       dailyRowsWritten: dailyRows.length,
       quoteTypes: quoteTypeIds.length,
       quotesWritten: quotes.length,
@@ -316,7 +335,9 @@ export default class MarketOrderBookService {
 
   /**
    * ESI can rebuild the book while its pages are being read, which makes orders
-   * that moved between pages look absent. Such a pull is thrown away and repeated.
+   * that moved between pages look absent, or makes the last pages disappear.
+   * Such a pull is thrown away and repeated. A pull that would start just before
+   * a rebuild waits for it.
    */
   private async genxConsistentOrderBook(
     description: string,
@@ -324,20 +345,60 @@ export default class MarketOrderBookService {
     toEntry: (order: EsiMarketOrder) => OpenOrder,
     onProgress?: (progress: RegionOrderBookProgress) => void,
   ): Promise<OrderBookSnapshot> {
+    let pageRetries = 0;
+    const fetchWithRetry = async (page: number): Promise<EsiPage<EsiMarketOrder>> => {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          return await fetchPage(page);
+        } catch (error) {
+          if (!(error instanceof EsiError) || error.status < 500 || attempt >= PAGE_ATTEMPTS) {
+            throw error;
+          }
+          pageRetries += 1;
+          await sleep(PAGE_RETRY_BASE_MS * attempt);
+        }
+      }
+    };
+
+    const probe = await fetchWithRetry(1);
+    let refreshWaitMs = 0;
+    if (probe.expiresInMs !== null && probe.expiresInMs < REFRESH_MARGIN_MS) {
+      refreshWaitMs = Math.min(
+        Math.max(0, probe.expiresInMs) + REFRESH_SETTLE_MS,
+        MAX_REFRESH_WAIT_MS,
+      );
+      await sleep(refreshWaitMs);
+    }
+
     for (let attempt = 0; attempt < SNAPSHOT_ATTEMPTS; attempt += 1) {
       const seen = new Set<string | null>();
+      let pageGone = false;
       const orders = await this.genxPagedOrderBook(
         description,
         async (page) => {
-          const result = await fetchPage(page);
-          seen.add(result.lastModified);
-          return result;
+          try {
+            const result = await fetchWithRetry(page);
+            seen.add(result.lastModified);
+            return result;
+          } catch (error) {
+            if (page > 1 && error instanceof EsiError && error.status === 404) {
+              pageGone = true;
+              return { data: [], pages: 1, lastModified: null, expiresInMs: null };
+            }
+            throw error;
+          }
         },
         toEntry,
         onProgress,
       );
-      if (seen.size === 1) {
-        return { orders, lastModified: [...seen][0], mixedAttempts: attempt };
+      if (!pageGone && seen.size === 1) {
+        return {
+          orders,
+          lastModified: [...seen][0],
+          mixedAttempts: attempt,
+          refreshWaitMs,
+          pageRetries,
+        };
       }
     }
     throw new Error(
@@ -732,6 +793,10 @@ function quoteFromRow(row: QuoteRow): BookQuote {
     depth1Pct: asNumber(row.depth_1pct),
     depth5Pct: asNumber(row.depth_5pct),
   };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function pageErrorMessage(error: unknown): string {

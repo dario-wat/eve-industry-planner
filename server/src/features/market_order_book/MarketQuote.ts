@@ -48,5 +48,8 @@ export const marketQuoteModelDefine = (sequelize: Sequelize) =>
       modelName: MarketQuote.name,
       tableName: 'derived_market_quote',
       timestamps: false,
+      indexes: [
+        { fields: ['type_id', 'location_id', 'is_buy', 'observed_at'] },
+      ],
     },
   );

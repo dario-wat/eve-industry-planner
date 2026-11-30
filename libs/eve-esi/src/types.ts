@@ -54,6 +54,8 @@ export interface EsiPage<T> {
   pages: number;
   /** The `last-modified` header. Pages of one snapshot share it. */
   lastModified: string | null;
+  /** Until the cached snapshot is replaced, from the `expires` and `date` headers. */
+  expiresInMs: number | null;
 }
 
 export interface EsiPosition {
