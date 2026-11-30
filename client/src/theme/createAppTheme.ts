@@ -48,6 +48,12 @@ export default function createAppTheme(mode: ColorMode = 'light') {
       },
     },
     components: {
+      MuiCssBaseline: {
+        styleOverrides: {
+          // Sideways scrolling in wide tables would otherwise swipe the browser back a page.
+          'html, body': { overscrollBehaviorX: 'none' },
+        },
+      },
       MuiToolbar: {
         styleOverrides: {
           root: {

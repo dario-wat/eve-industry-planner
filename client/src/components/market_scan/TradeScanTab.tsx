@@ -1,9 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import useAxios from 'axios-hooks';
 import { formatDistanceToNowStrict } from 'date-fns';
-import { Alert, Box, MenuItem, TextField, Typography } from '@mui/material';
+import {
+  Alert,
+  Box,
+  MenuItem,
+  TextField,
+  Tooltip,
+  Typography,
+  useTheme,
+} from '@mui/material';
 import { DataGrid, GridColDef } from '@mui/x-data-grid';
-import { CharacterFeeRatesRes, TradeFeeRatesRes, TradeScanRes } from '@internal/shared';
+import {
+  BookSide,
+  CharacterFeeRatesRes,
+  TradeFeeRatesRes,
+  TradeScanRes,
+} from '@internal/shared';
 import {
   formatIsk,
   formatNumber,
@@ -11,7 +24,7 @@ import {
   formatShare,
 } from 'common/format';
 import { WorkspaceFill } from 'components/util/WorkspacePage';
-import { PanelLoading, profitColor } from 'components/market_history/tradeVisuals';
+import { PanelLoading, profitColor, sideColor } from 'components/market_history/tradeVisuals';
 import { ScanRow, parseFloor, parseIskMillions, parsePercent } from './marketHistoryScan';
 import { ItemCell } from './scanCells';
 import { TradeRow, filterTradeRows, tradeRows } from './tradeScan';
@@ -168,53 +181,113 @@ export function TradeScanSummary({ state }: { state: TradeScanState }) {
   );
 }
 
+/** The book spread counts as out of line when it is this many times the usual spread. */
+const WIDE_SPREAD_FACTOR = 1.5;
+
 const columns: GridColDef<TradeRow>[] = [
   {
     field: 'name',
     headerName: 'Item',
-    flex: 1.4,
-    minWidth: 220,
+    description: 'Candidates with orders on both sides at the sell station. Click a row to open '
+      + 'the item.',
+    flex: 2,
+    minWidth: 200,
     renderCell: (params) => (
       <ItemCell typeId={params.row.typeId} categoryId={params.row.categoryId} name={params.row.name} />
     ),
   },
-  iskColumn('buyPrice', 'Buy price', 'Best buy order a seller at the sell station can fill, '
-    + 'raised to the usual daily low if it is below it.'),
-  iskColumn('sellPrice', 'Sell price', 'Best sell order at the sell station, lowered to the usual '
-    + 'daily high if it is above it.'),
-  profitColumn('margin', 'Margin', formatShare, 'Net profit over sell value at the prices above, '
-    + 'after both broker fees and sales tax.'),
-  profitColumn('roi', 'ROI', formatShare, 'Net profit over capital.'),
-  profitColumn('profitPerUnit', 'Profit/unit', formatIsk),
-  profitColumn('profitPerDay', 'Est. profit/day', formatIsk, 'Profit per unit times units per day.'),
+  pairColumn({
+    field: 'prices',
+    headerName: 'Price',
+    minWidth: 130,
+    description: 'Best buy order a seller at the sell station can fill, raised to the usual daily '
+      + 'low if below it / best sell order there, lowered to the usual daily high if above it. '
+      + 'Underlined where the book price was moved; hover for the book price. Sorted by sell.',
+    sortValue: (row) => row.sellPrice,
+    buy: (row) => ({
+      text: formatIsk(row.buyPrice),
+      note: row.buyPrice !== row.bookBuy ? `Book: ${formatIsk(row.bookBuy)}` : undefined,
+    }),
+    sell: (row) => ({
+      text: formatIsk(row.sellPrice),
+      note: row.sellPrice !== row.bookSell ? `Book: ${formatIsk(row.bookSell)}` : undefined,
+    }),
+  }),
+  profitColumn('margin', 'Margin', formatShare, 'Net profit over sell value at these prices, after '
+    + 'both broker fees and sales tax.'),
+  profitColumn('profitPerUnit', 'Profit/unit', formatIsk, 'Net profit on one unit bought and sold '
+    + 'at these prices, after fees.'),
+  profitColumn('profitPerDay', 'Profit/day', formatIsk, 'Profit per unit times units per day.'),
   numberColumn('unitsPerDay', 'Units/day', formatUnits,
     'The volume share of median units traded per day.'),
-  numberColumn('bookSpread', 'Book spread', formatShare,
-    'Gap between the best buy and sell order now, over the sell price.'),
-  numberColumn('historySpread', 'Usual spread', formatShare,
-    'Gap between the median daily low and high trade price in the window picked above.'),
-  iskColumn('medianIsk', 'Median ISK/day', 'In the window picked above.'),
+  numberColumn('medianIsk', 'Median ISK/day', formatIsk, 'Median ISK traded per day in The '
+    + 'Forge in the window picked above; days with no trades count as zero.'),
   {
-    field: 'relists',
-    headerName: 'Relists',
-    minWidth: 100,
+    field: 'spreads',
+    headerName: 'Spread',
+    flex: 1.2,
+    minWidth: 110,
     align: 'right',
     headerAlign: 'right',
-    description: 'Buy / sell: reprices one side can take before the trade stops breaking even, '
-      + 'if the other side is never repriced. Sorted by the smaller of the two.',
-    valueGetter: (_value, row) => Math.min(row.maxBuyRelists ?? 0, row.maxSellRelists ?? 0),
-    renderCell: (params) => (
-      <Box component="span" sx={{ color: params.value === 0 ? 'error.main' : undefined }}>
-        {`${relists(params.row.maxBuyRelists)} / ${relists(params.row.maxSellRelists)}`}
-      </Box>
-    ),
+    description: 'Now / usual: gap between the best buy and sell order now, and between the median '
+      + 'daily low and high in the window picked above, over the sell price. Amber where the book '
+      + `is over ${WIDE_SPREAD_FACTOR} times as wide as usual. Sorted by now.`,
+    valueGetter: (_value, row) => row.bookSpread,
+    renderCell: (params) => {
+      const { bookSpread, historySpread } = params.row;
+      const wide = historySpread !== null && bookSpread > historySpread * WIDE_SPREAD_FACTOR;
+      return (
+        <span>
+          <Box component="span" sx={{ color: wide ? 'warning.main' : undefined }}>
+            {formatShare(bookSpread)}
+          </Box>
+          <Box component="span" sx={{ color: 'text.secondary' }}>
+            {` / ${historySpread === null ? '—' : formatShare(historySpread)}`}
+          </Box>
+        </span>
+      );
+    },
   },
-  numberColumn('buyOrders', 'Buy orders', formatCount, 'Buy orders competing at the sell station.'),
-  numberColumn('sellOrders', 'Sell orders', formatCount, 'Sell orders at the sell station.'),
-  numberColumn('buyDepth', 'Buy depth 1%', formatNumberScale,
-    'Units on buy orders within 1% of the best buy price.'),
-  numberColumn('sellDepth', 'Sell depth 1%', formatNumberScale,
-    'Units on sell orders within 1% of the best sell price.'),
+  pairColumn({
+    field: 'relists',
+    headerName: 'Relists',
+    minWidth: 90,
+    description: 'Buy / sell: how many times you can reprice that order (each reprice costs a '
+      + 'fee) before the trade stops breaking even, if the other side never moves.'
+      + '\n\nGood: 5 or more. You can keep fighting for the top spot.'
+      + '\n\nBad: 0–2 (red at 0). One or two undercuts eat the whole profit.'
+      + '\n\nSorted by the smaller of the two.',
+    sortValue: (row) => Math.min(row.maxBuyRelists ?? 0, row.maxSellRelists ?? 0),
+    buy: (row) => ({ text: relists(row.maxBuyRelists), bad: row.maxBuyRelists === 0 }),
+    sell: (row) => ({ text: relists(row.maxSellRelists), bad: row.maxSellRelists === 0 }),
+  }),
+  pairColumn({
+    field: 'orders',
+    headerName: 'Orders',
+    minWidth: 90,
+    description: 'Buy / sell: orders you compete with. Buy orders a seller at the sell station '
+      + 'can fill; sell orders at the sell station.'
+      + '\n\nGood: a handful. You stay on top longer between reprices.'
+      + '\n\nBad: dozens. Expect to be outbid often and to use up your relists.'
+      + '\n\nSorted by the larger of the two.',
+    sortValue: (row) => Math.max(row.buyOrders, row.sellOrders),
+    buy: (row) => ({ text: formatNumber(row.buyOrders) }),
+    sell: (row) => ({ text: formatNumber(row.sellOrders) }),
+  }),
+  pairColumn({
+    field: 'depth',
+    headerName: 'Depth 1%',
+    minWidth: 110,
+    description: 'Buy / sell: units on orders within 1% of the best price. Compare it with '
+      + 'Units/day.'
+      + '\n\nGood: about a day of volume or less. Your order fills soon once it is on top.'
+      + '\n\nBad: many days of volume. A crowded top: you get undercut often and wait long '
+      + 'to fill whenever you are not first.'
+      + '\n\nSorted by the smaller of the two.',
+    sortValue: (row) => Math.min(row.buyDepth, row.sellDepth),
+    buy: (row) => ({ text: formatNumberScale(row.buyDepth) }),
+    sell: (row) => ({ text: formatNumberScale(row.sellDepth) }),
+  }),
 ];
 
 /**
@@ -284,10 +357,6 @@ function formatUnits(value: number): string {
   return value < 10 ? value.toFixed(value < 1 ? 2 : 1) : formatNumberScale(value);
 }
 
-function formatCount(value: number): string {
-  return formatNumber(value);
-}
-
 function numberColumn(
   field: keyof TradeRow,
   headerName: string,
@@ -297,7 +366,8 @@ function numberColumn(
   return {
     field,
     headerName,
-    minWidth: 110,
+    flex: 1,
+    minWidth: 90,
     align: 'right',
     headerAlign: 'right',
     description,
@@ -308,19 +378,101 @@ function numberColumn(
   };
 }
 
-function iskColumn(field: keyof TradeRow, headerName: string, description?: string) {
-  return { ...numberColumn(field, headerName, formatIsk, description), minWidth: 120 };
+type PairPart = { text: string; bad?: boolean; note?: string };
+
+function SidePart({ side, part }: { side: BookSide; part: PairPart }) {
+  const theme = useTheme();
+  return (
+    <Box
+      component="span"
+      title={part.note}
+      sx={{
+        color: part.bad ? 'error.main' : sideColor(theme, side),
+        textDecoration: part.note !== undefined ? 'underline dotted' : undefined,
+      }}
+    >
+      {part.text}
+    </Box>
+  );
+}
+
+/** Paragraphs split on blank lines, with a bold "Good:" or "Bad:" label. */
+function TooltipText({ text }: { text: string }) {
+  return (
+    <Box sx={{ display: 'grid', gap: 1, py: 0.5 }}>
+      {text.split('\n\n').map((paragraph) => {
+        const label = /^(Good|Bad):/.exec(paragraph)?.[0];
+        return (
+          <span key={paragraph}>
+            {label !== undefined && <b>{label}</b>}
+            {label !== undefined ? paragraph.slice(label.length) : paragraph}
+          </span>
+        );
+      })}
+    </Box>
+  );
+}
+
+// A custom header drops the grid's description tooltip, so it is added back here.
+function PairHeader({ name, description }: { name: string; description: string }) {
+  const theme = useTheme();
+  return (
+    <Tooltip title={<TooltipText text={description} />}>
+      <Box component="span" sx={{ fontWeight: 500 }}>
+        {name}
+        {' '}
+        <Box component="span" sx={{ color: sideColor(theme, 'buy') }}>B</Box>
+        /
+        <Box component="span" sx={{ color: sideColor(theme, 'sell') }}>S</Box>
+      </Box>
+    </Tooltip>
+  );
+}
+
+/**
+ * Buy and sell values in one cell, in the Item page's buy and sell colors, so the grid fits
+ * without scrolling sideways.
+ */
+function pairColumn(options: {
+  field: string;
+  headerName: string;
+  minWidth: number;
+  description: string;
+  sortValue: (row: TradeRow) => number;
+  buy: (row: TradeRow) => PairPart;
+  sell: (row: TradeRow) => PairPart;
+}): GridColDef<TradeRow> {
+  return {
+    field: options.field,
+    headerName: options.headerName,
+    flex: 1.2,
+    minWidth: options.minWidth,
+    align: 'right',
+    headerAlign: 'right',
+    description: options.description,
+    valueGetter: (_value, row) => options.sortValue(row),
+    renderHeader: () => (
+      <PairHeader name={options.headerName} description={options.description} />
+    ),
+    renderCell: (params) => (
+      <span>
+        <SidePart side="buy" part={options.buy(params.row)} />
+        <Box component="span" sx={{ color: 'text.secondary' }}>{' / '}</Box>
+        <SidePart side="sell" part={options.sell(params.row)} />
+      </span>
+    ),
+  };
 }
 
 function profitColumn(
-  field: 'margin' | 'roi' | 'profitPerUnit' | 'profitPerDay',
+  field: 'margin' | 'profitPerUnit' | 'profitPerDay',
   headerName: string,
   formatValue: (value: number) => string,
   description?: string,
 ): GridColDef<TradeRow> {
   return {
     ...numberColumn(field, headerName, formatValue, description),
-    minWidth: field === 'profitPerDay' ? 130 : 100,
+    minWidth: field === 'margin' ? 80 : 100,
     renderCell: (params) => (
       <Box component="span" sx={{ color: profitColor(params.row[field]) }}>
         {formatValue(params.row[field])}
