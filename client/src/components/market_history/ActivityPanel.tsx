@@ -14,14 +14,19 @@ import { format, formatDistanceToNowStrict } from 'date-fns';
 import {
   ActivitySideCounts,
   BookSide,
+  CompetitionSideRes,
   MarketOrdersRes,
+  TopChangeRes,
+  TopTenureRes,
   TradeActivityDayRes,
   TradeActivityRes,
   TradeActivityStationRes,
+  TradeCompetitionSideRes,
 } from '@internal/shared';
-import { formatNumber, formatNumberScale } from 'common/format';
+import { formatNumber, formatNumberScale, formatShare, formatSignedPercent } from 'common/format';
 import EChart from 'components/util/EChart';
 import { PanelLoading, sideColor, SideChip } from './tradeVisuals';
+import { formatHours, MIN_COVERED_HOURS, undercutCadence } from './competition';
 
 /** Competitor activity for one item, from the order book poll. */
 export default function ActivityPanel({ typeId }: { typeId: number }) {
@@ -67,6 +72,27 @@ export default function ActivityPanel({ typeId }: { typeId: number }) {
         unitsLabel="Units bought from them"
         days={data.days}
       />
+      <CompetitionCard
+        side="buy"
+        subtitle={`Buy orders a seller at ${sellStation} can fill`}
+        data={data.competition.buy}
+        windowDays={data.competition.windowDays}
+        heatmapDays={data.competition.heatmapDays}
+      />
+      <CompetitionCard
+        side="sell"
+        subtitle={`Sell orders at ${sellStation}`}
+        data={data.competition.sell}
+        windowDays={data.competition.windowDays}
+        heatmapDays={data.competition.heatmapDays}
+      />
+      <Card
+        title="Top of the book changes"
+        help={`Every change of the order on top at ${sellStation}, newest first. A highlighted `
+          + 'row is one of your open orders.'}
+      >
+        <TopChangesTable changes={data.competition.recent} myOrderIds={myOrderIds} />
+      </Card>
       <Card title="Last 24 hours by station">
         <StationsTable stations={data.last24h} />
       </Card>
@@ -157,6 +183,271 @@ function SideCard(props: {
       </Box>
       <SectionLabel top>Per day</SectionLabel>
       <DailyChart days={props.days} side={props.side} />
+    </Box>
+  );
+}
+
+function CompetitionCard(props: {
+  side: BookSide;
+  subtitle: string;
+  data: TradeCompetitionSideRes;
+  windowDays: number;
+  heatmapDays: number;
+}) {
+  const theme = useTheme();
+  const color = sideColor(theme, props.side);
+  const { stats, heatmap, tenures } = props.data;
+  return (
+    <Box
+      sx={{
+        border: 1,
+        borderColor: 'divider',
+        borderTop: 3,
+        borderTopColor: color,
+        borderRadius: 1,
+        bgcolor: 'background.paper',
+        px: 1.5,
+        py: 1,
+        minWidth: 0,
+      }}
+    >
+      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 0.75 }}>
+        <SideChip side={props.side} />
+        <Typography variant="subtitle2">Top of the book</Typography>
+        <Typography variant="caption" color="text.secondary">{props.subtitle}</Typography>
+      </Box>
+      {stats === null
+        ? (
+          <Typography variant="body2" color="text.secondary">
+            No top-of-book record yet. It is kept for candidates only.
+          </Typography>
+        )
+        : <CompetitionStats stats={stats} windowDays={props.windowDays} color={color} />}
+      <SectionLabel top>
+        {`When undercuts happen, last ${props.heatmapDays} days (UTC)`}
+      </SectionLabel>
+      <UndercutHeatmap cells={heatmap} side={props.side} />
+      <SectionLabel top>{`Time on top, last ${props.windowDays} days`}</SectionLabel>
+      <TenureChart tenures={tenures} side={props.side} />
+    </Box>
+  );
+}
+
+function CompetitionStats(props: { stats: CompetitionSideRes; windowDays: number; color: string }) {
+  const { stats } = props;
+  return (
+    <>
+      <SectionLabel>
+        {`Last ${props.windowDays} days · ${formatHours(stats.coveredHours)} recorded`}
+        {stats.coveredHours < MIN_COVERED_HOURS && ' · too short to rely on'}
+      </SectionLabel>
+      <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
+        <Stat
+          label="Undercut every"
+          help="Hours of record per time a different order took the top at a better price"
+          value={stats.hoursPerUndercut === null ? 'never' : formatHours(stats.hoursPerUndercut)}
+          detail={`${undercutCadence(stats)} · ${formatNumber(stats.undercuts)} in all`}
+          color={props.color}
+        />
+        <Stat
+          label="Drift/day"
+          help={'Median move of the top toward the other side over 24 hours: how far behind a '
+            + 'day-old order at the top would be. Negative when it moved away.'}
+          value={stats.driftPerDay === null ? '—' : formatSignedPercent(stats.driftPerDay)}
+          detail={stats.driftPerDay === null ? 'needs over a day of record' : undefined}
+        />
+        <Stat
+          label="Rivals"
+          help={'Different orders that undercut. A trader who replaces orders counts more than '
+            + 'once, and your own orders count too.'}
+          value={formatNumber(stats.competitors)}
+        />
+        <Stat
+          label="Typical undercut"
+          help="Median step of an undercut, as a share of the price it beat"
+          value={stats.medianUndercut === null ? '—' : formatStep(stats.medianUndercut)}
+        />
+      </Box>
+    </>
+  );
+}
+
+function formatStep(share: number): string {
+  if (share < 0.0001) {
+    return '<0.01%';
+  }
+  return share < 0.01 ? `${formatNumber(share * 100, 2)}%` : formatShare(share);
+}
+
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+function UndercutHeatmap(props: { cells: number[][]; side: BookSide }) {
+  const theme = useTheme();
+  const { cells, side } = props;
+  const option = useMemo(() => heatmapOption(theme, cells, side), [theme, cells, side]);
+  return <EChart option={option} height={190} />;
+}
+
+function heatmapOption(theme: Theme, cells: number[][], side: BookSide): EChartsCoreOption {
+  const muted = theme.palette.text.secondary;
+  const max = Math.max(1, ...cells.flat());
+  const hour = (h: number) => String(h).padStart(2, '0');
+  return {
+    animation: false,
+    grid: { left: 34, right: 8, top: 4, bottom: 22 },
+    tooltip: {
+      backgroundColor: theme.palette.background.paper,
+      borderColor: theme.palette.divider,
+      textStyle: { color: theme.palette.text.primary, fontSize: 12 },
+      formatter: (params: { value: [number, number, number] }) => {
+        const [h, day, count] = params.value;
+        return `${WEEKDAYS[day]} ${hour(h)}:00–${hour(h + 1)}:00 UTC<br/>`
+          + `${formatNumber(count)} undercut${count === 1 ? '' : 's'}`;
+      },
+    },
+    xAxis: {
+      type: 'category',
+      data: Array.from({ length: 24 }, (_, h) => hour(h)),
+      axisLabel: { color: muted, fontSize: 10, interval: 2 },
+      axisLine: { show: false },
+      axisTick: { show: false },
+    },
+    yAxis: {
+      type: 'category',
+      data: WEEKDAYS,
+      inverse: true,
+      axisLabel: { color: muted, fontSize: 10 },
+      axisLine: { show: false },
+      axisTick: { show: false },
+    },
+    visualMap: {
+      show: false,
+      min: 0,
+      max,
+      inRange: { color: [theme.palette.action.hover, sideColor(theme, side)] },
+    },
+    series: [{
+      type: 'heatmap',
+      data: cells.flatMap((hours, day) => hours.map((count, h) => [h, day, count])),
+      itemStyle: { borderColor: theme.palette.background.paper, borderWidth: 1 },
+      emphasis: { disabled: true },
+    }],
+  };
+}
+
+const TENURE_BUCKETS: { label: string; maxMinutes: number }[] = [
+  { label: '<15m', maxMinutes: 15 },
+  { label: '15m–1h', maxMinutes: 60 },
+  { label: '1–4h', maxMinutes: 240 },
+  { label: '4–12h', maxMinutes: 720 },
+  { label: '12–24h', maxMinutes: 1440 },
+  { label: '>1d', maxMinutes: Infinity },
+];
+
+function TenureChart(props: { tenures: TopTenureRes[]; side: BookSide }) {
+  const theme = useTheme();
+  const { tenures, side } = props;
+  const option = useMemo(() => tenureOption(theme, tenures, side), [theme, tenures, side]);
+  return <EChart option={option} height={170} />;
+}
+
+function tenureOption(theme: Theme, tenures: TopTenureRes[], side: BookSide): EChartsCoreOption {
+  const muted = theme.palette.text.secondary;
+  const divider = theme.palette.divider;
+  const counts = (beaten: boolean) => TENURE_BUCKETS.map((bucket, index) => {
+    const min = index === 0 ? 0 : TENURE_BUCKETS[index - 1].maxMinutes;
+    return tenures.filter((t) =>
+      t.beaten === beaten && t.minutes >= min && t.minutes < bucket.maxMinutes).length;
+  });
+  const series = (name: string, color: string, data: number[]) => ({
+    name,
+    type: 'bar',
+    stack: 'tenure',
+    data,
+    itemStyle: { color },
+    emphasis: { disabled: true },
+  });
+  return {
+    animation: false,
+    grid: { left: 40, right: 8, top: 28, bottom: 22 },
+    legend: {
+      top: 0,
+      itemWidth: 14,
+      itemHeight: 8,
+      textStyle: { color: theme.palette.text.primary, fontSize: 11 },
+    },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      backgroundColor: theme.palette.background.paper,
+      borderColor: divider,
+      textStyle: { color: theme.palette.text.primary, fontSize: 12 },
+    },
+    xAxis: {
+      type: 'category',
+      data: TENURE_BUCKETS.map((bucket) => bucket.label),
+      axisLabel: { color: muted, fontSize: 11 },
+      axisLine: { lineStyle: { color: divider } },
+      axisTick: { show: false },
+    },
+    yAxis: {
+      type: 'value',
+      minInterval: 1,
+      axisLabel: { color: muted, fontSize: 11 },
+      splitLine: { lineStyle: { color: divider, opacity: 0.6 } },
+    },
+    series: [
+      series('Undercut', sideColor(theme, side), counts(true)),
+      series('Left the top', theme.palette.text.disabled, counts(false)),
+    ],
+  };
+}
+
+const CAUSE_LABELS: Record<TopChangeRes['cause'], string> = {
+  start: 'First seen',
+  beaten: 'Undercut',
+  repriced: 'Top repriced',
+  left: 'Top left',
+};
+
+function TopChangesTable(props: { changes: TopChangeRes[]; myOrderIds: ReadonlySet<number> }) {
+  const theme = useTheme();
+  if (props.changes.length === 0) {
+    return <Typography variant="body2" color="text.secondary">No changes recorded yet.</Typography>;
+  }
+  return (
+    <Box sx={{ maxHeight: 360, overflow: 'auto' }}>
+      <CompactTable head={['When', '', 'What', 'Price', 'Change', '']} rightAligned={[3, 4]} sticky>
+        {props.changes.map((change, index) => {
+          const side: BookSide = change.isBuy ? 'buy' : 'sell';
+          const diff = change.price === null || change.previousPrice === null
+            ? null
+            : change.price - change.previousPrice;
+          const mine = change.orderId !== null && props.myOrderIds.has(change.orderId);
+          return (
+            <TableRow key={index} sx={mine ? { bgcolor: 'action.selected' } : undefined}>
+              <TableCell sx={{ color: 'text.secondary' }}>
+                <Tooltip title={format(new Date(change.observedAt), 'd MMM HH:mm')}>
+                  <span>
+                    {formatDistanceToNowStrict(new Date(change.observedAt), { addSuffix: true })}
+                  </span>
+                </Tooltip>
+              </TableCell>
+              <TableCell><SideChip side={side} /></TableCell>
+              <TableCell>
+                {change.price === null ? 'Side emptied' : CAUSE_LABELS[change.cause]}
+              </TableCell>
+              <TableCell align="right" sx={{ color: sideColor(theme, side), fontWeight: 'bold' }}>
+                {change.price === null ? '—' : formatNumber(change.price, 2)}
+              </TableCell>
+              <TableCell align="right" sx={{ color: 'text.secondary' }}>
+                {diff === null ? '' : `${diff > 0 ? '+' : ''}${formatNumber(diff, 2)}`}
+              </TableCell>
+              <TableCell sx={{ fontWeight: 'bold' }}>{mine ? 'You' : ''}</TableCell>
+            </TableRow>
+          );
+        })}
+      </CompactTable>
     </Box>
   );
 }

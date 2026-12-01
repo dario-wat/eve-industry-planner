@@ -101,6 +101,7 @@ async function genxSync() {
   }
   console.log(`Daily rollup rows written: ${result.dailyRowsWritten}`);
   console.log(`Quotes written: ${result.quotesWritten} for ${result.quoteTypes} candidate types`);
+  console.log(`Top changes written: ${result.topChangesWritten}`);
   console.log(
     `Open orders inserted ${result.openOrdersInserted} ` +
     `updated ${result.openOrdersUpdated} ` +
@@ -128,11 +129,13 @@ async function genxSync() {
     dailyRowsWritten: result.dailyRowsWritten,
     quoteTypes: result.quoteTypes,
     quotesWritten: result.quotesWritten,
+    topChangesWritten: result.topChangesWritten,
     eventsWritten: result.eventsWritten,
     closesOpened: result.closesOpened,
     closesReappeared: result.closesReappeared,
     eventsPruned: result.eventsPruned,
     closesPruned: result.closesPruned,
+    topChangesPruned: result.topChangesPruned,
     openOrdersInserted: result.openOrdersInserted,
     openOrdersUpdated: result.openOrdersUpdated,
     openOrdersDeleted: result.openOrdersDeleted,

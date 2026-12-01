@@ -43,6 +43,8 @@ import { MarketOrderEvent } from './MarketOrderEvent';
 import { MarketOrderOpen } from './MarketOrderOpen';
 import { MarketQuote } from './MarketQuote';
 import { BookQuote, bookQuotes, changedQuotes, quoteKey } from './bookQuotes';
+import { BookTop, TopChange, bookTops, topChanges, topKey } from './bookTops';
+import { MarketTopChange } from './MarketTopChange';
 import { MarketTradeDaily } from './MarketTradeDaily';
 
 /** How many region-book pages to request at once. */
@@ -77,6 +79,7 @@ const PAGE_RETRY_BASE_MS = 1_000;
 
 const EVENT_RETENTION_DAYS = 30;
 const CLOSE_RETENTION_DAYS = 365;
+const TOP_CHANGE_RETENTION_DAYS = 90;
 /** Per run and table. A run adds far fewer, so this keeps up. */
 const PRUNE_ROWS = 10_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -140,6 +143,7 @@ type OrderBookChanges = {
   closes: CloseRecord[];
   reappearedIds: number[];
   quotes: BookQuote[];
+  topChanges: TopChange[];
 };
 
 export type StructureOrderBookFetch = {
@@ -167,11 +171,13 @@ export type RegionOrderBookSyncResult = {
   dailyRowsWritten: number;
   quoteTypes: number;
   quotesWritten: number;
+  topChangesWritten: number;
   eventsWritten: number;
   closesOpened: number;
   closesReappeared: number;
   eventsPruned: number;
   closesPruned: number;
+  topChangesPruned: number;
   openOrdersInserted: number;
   openOrdersUpdated: number;
   openOrdersDeleted: number;
@@ -224,7 +230,7 @@ export default class MarketOrderBookService {
   /**
    * Fetch The Forge book and both Perimeter structure books, keep Jita and the
    * structures, then write the events, closes, daily trade rollup, changed
-   * candidate quotes, and open-order changes.
+   * candidate quotes and tops, and open-order changes.
    * A structure that failed to fetch keeps its previous orders and gets no quotes.
    * A failed region fetch writes nothing.
    */
@@ -265,6 +271,9 @@ export default class MarketOrderBookService {
     const storedJita = storedRegion.filter(isJitaStationOrder);
     const regionDiff = diffOrderBook(storedJita, listed, observedAt);
     const { events, inserted, updated, deletedIds, reappearedIds } = regionDiff;
+    // Orders absent once are still open; leaving them out would log a false undercut when they
+    // are listed again.
+    const topBook: OpenOrder[] = [...listed, ...regionDiff.missed];
     const closes: CloseRecord[] = closeEvidence(storedJita, listed, regionDiff)
       .map((evidence) => ({ evidence, bookChangedAt: changedAt.get(REGION_BOOK) ?? null }));
     // Stored before the book was limited to Jita: removed without counting as closes.
@@ -280,6 +289,7 @@ export default class MarketOrderBookService {
       updated.push(...diff.updated);
       deletedIds.push(...diff.deletedIds);
       reappearedIds.push(...diff.reappearedIds);
+      topBook.push(...book.orders, ...diff.missed);
       closes.push(...closeEvidence(storedHere, book.orders, diff).map((evidence) => ({
         evidence,
         bookChangedAt: changedAt.get(book.locationId) ?? null,
@@ -295,6 +305,10 @@ export default class MarketOrderBookService {
       });
     }
 
+    const fetchedStructures = new Set(structureBooks.map((book) => book.locationId));
+    topBook.push(...stored.filter((order) => STRUCTURE_LOCATION_IDS.has(order.locationId)
+      && !fetchedStructures.has(order.locationId) && !order.missing));
+
     const dailyRows = dailyTradeRows(events);
     const typeVolumes = await genTypeVolumes(closes.map((close) => close.evidence.order.typeId));
     const quoteTypeIds = await this.genQuoteTypeIds();
@@ -306,11 +320,15 @@ export default class MarketOrderBookService {
       ),
       await this.genLastQuotes(quoteTypeIds),
     );
+    const tops = topChanges(
+      bookTops(topBook, new Set(quoteTypeIds), TRADING_STATIONS),
+      await this.genLastTops(quoteTypeIds),
+    );
     await this.genApplyChanges(
       regionId,
       observedAt,
       dailyRows,
-      { events, inserted, updated, deletedIds, closes, reappearedIds, quotes },
+      { events, inserted, updated, deletedIds, closes, reappearedIds, quotes, topChanges: tops },
       typeVolumes,
     );
     const pruned = await this.genPruneOldRows(observedAt);
@@ -326,6 +344,7 @@ export default class MarketOrderBookService {
       dailyRowsWritten: dailyRows.length,
       quoteTypes: quoteTypeIds.length,
       quotesWritten: quotes.length,
+      topChangesWritten: tops.length,
       eventsWritten: events.length,
       closesOpened: closes.length,
       closesReappeared: reappearedIds.length,
@@ -574,9 +593,34 @@ export default class MarketOrderBookService {
     return lastByKey;
   }
 
+  /** The newest written top for each side of these types at each station, keyed by topKey. */
+  private async genLastTops(typeIds: readonly number[]): Promise<Map<string, BookTop>> {
+    const lastByKey = new Map<string, BookTop>();
+    const sequelize = MarketTopChange.sequelize;
+    if (sequelize === undefined) {
+      throw new Error('Market top change model is not initialized');
+    }
+    const table = MarketTopChange.tableName;
+    for (const ids of chunk([...typeIds], WRITE_CHUNK)) {
+      const rows = await sequelize.query<TopRow>(
+        'SELECT t.type_id, t.location_id, t.is_buy, t.order_id, t.price ' +
+        `FROM ${table} t JOIN (` +
+        `SELECT type_id, location_id, is_buy, MAX(observed_at) AS observed_at FROM ${table} ` +
+        'WHERE type_id IN (:ids) GROUP BY type_id, location_id, is_buy' +
+        ') latest USING (type_id, location_id, is_buy, observed_at)',
+        { replacements: { ids }, type: QueryTypes.SELECT },
+      );
+      for (const row of rows) {
+        const top = topFromRow(row);
+        lastByKey.set(topKey(top), top);
+      }
+    }
+    return lastByKey;
+  }
+
   private async genPruneOldRows(
     now: Date,
-  ): Promise<{ eventsPruned: number; closesPruned: number }> {
+  ): Promise<{ eventsPruned: number; closesPruned: number; topChangesPruned: number }> {
     const daysAgo = (days: number): Date => new Date(now.getTime() - days * DAY_MS);
     const eventsPruned = await MarketOrderEvent.destroy({
       where: { observed_at: { [Op.lt]: daysAgo(EVENT_RETENTION_DAYS) } },
@@ -586,7 +630,11 @@ export default class MarketOrderBookService {
       where: { first_missed_at: { [Op.lt]: daysAgo(CLOSE_RETENTION_DAYS) } },
       limit: PRUNE_ROWS,
     });
-    return { eventsPruned, closesPruned };
+    const topChangesPruned = await MarketTopChange.destroy({
+      where: { observed_at: { [Op.lt]: daysAgo(TOP_CHANGE_RETENTION_DAYS) } },
+      limit: PRUNE_ROWS,
+    });
+    return { eventsPruned, closesPruned, topChangesPruned };
   }
 
   private async genApplyChanges(
@@ -596,7 +644,16 @@ export default class MarketOrderBookService {
     changes: OrderBookChanges,
     typeVolumes: Map<number, TypeVolume>,
   ): Promise<void> {
-    const { events, inserted, updated, deletedIds, closes, reappearedIds, quotes } = changes;
+    const {
+      events,
+      inserted,
+      updated,
+      deletedIds,
+      closes,
+      reappearedIds,
+      quotes,
+      topChanges: tops,
+    } = changes;
     const sequelize = MarketOrderOpen.sequelize;
     if (sequelize === undefined) {
       throw new Error('Market order models are not initialized');
@@ -612,6 +669,7 @@ export default class MarketOrderBookService {
       return { ...row, score, reason, rule_version: CLOSE_RULE_VERSION };
     });
     const quoteRows = quotes.map((quote) => quoteRow(observedAt, quote));
+    const topRows = tops.map((top) => topChangeRow(observedAt, top));
     const resolved: [MarketOrderCloseStatus, number[], unknown][] = [
       ['reappeared', reappearedIds, null],
       ['expired', eventOrderIds(events, 'expired'), 'expired'],
@@ -679,6 +737,9 @@ export default class MarketOrderBookService {
       );
       for (const rows of chunk(quoteRows, WRITE_CHUNK)) {
         await MarketQuote.bulkCreate(rows, { transaction });
+      }
+      for (const rows of chunk(topRows, WRITE_CHUNK)) {
+        await MarketTopChange.bulkCreate(rows, { transaction });
       }
       for (const rows of chunk(insertedRows, WRITE_CHUNK)) {
         await MarketOrderOpen.bulkCreate(rows, { transaction });
@@ -801,6 +862,36 @@ function quoteFromRow(row: QuoteRow): BookQuote {
     orderCount: row.order_count,
     depth1Pct: asNumber(row.depth_1pct),
     depth5Pct: asNumber(row.depth_5pct),
+  };
+}
+
+function topChangeRow(observedAt: Date, top: TopChange) {
+  return {
+    type_id: top.typeId,
+    location_id: top.locationId,
+    is_buy: top.isBuy,
+    observed_at: observedAt,
+    order_id: top.orderId,
+    price: top.price,
+    cause: top.cause,
+  };
+}
+
+type TopRow = {
+  type_id: number;
+  location_id: number | string;
+  is_buy: boolean | number;
+  order_id: number | string | null;
+  price: number | null;
+};
+
+function topFromRow(row: TopRow): BookTop {
+  return {
+    typeId: row.type_id,
+    locationId: asNumber(row.location_id),
+    isBuy: Boolean(row.is_buy),
+    orderId: row.order_id === null ? null : asNumber(row.order_id),
+    price: row.price === null ? null : Number(row.price),
   };
 }
 
@@ -961,6 +1052,11 @@ function countEvents(
 }
 
 const REGION_BOOK = 0;
+
+const TRADING_STATIONS = [
+  { locationId: JITA_4_4, systemId: JITA },
+  ...PERIMETER_MARKET_STRUCTURES.map((locationId) => ({ locationId, systemId: PERIMETER })),
+];
 
 /** Each structure is fetched as its own book. Everything else is the region book. */
 function bookIdOf(order: OpenOrder): number {

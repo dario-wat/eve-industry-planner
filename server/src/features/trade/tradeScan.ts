@@ -1,10 +1,12 @@
 import {
   buyOrderReaches,
+  CompetitionSideRes,
   TradeScanItemRes,
   TradeScanSideRes,
   TradeStation,
 } from '@internal/shared';
 import { ScanBookOrder } from '../market_order_book/storedBook';
+import type { SidePair } from './TradeCompetitionService';
 
 export type ScanOrder = ScanBookOrder;
 
@@ -12,6 +14,7 @@ export type ScanOrder = ScanBookOrder;
 export function tradeScanItems(
   orders: readonly ScanOrder[],
   station: TradeStation,
+  competition: ReadonlyMap<number, SidePair<CompetitionSideRes | null>> = new Map(),
 ): TradeScanItemRes[] {
   const byType = new Map<number, { buy: ScanOrder[]; sell: ScanOrder[] }>();
   for (const order of orders) {
@@ -28,14 +31,21 @@ export function tradeScanItems(
     }
     (order.isBuy ? sides.buy : sides.sell).push(order);
   }
-  return [...byType].map(([typeId, sides]) => ({
-    typeId,
-    buy: scanSide(sides.buy, true),
-    sell: scanSide(sides.sell, false),
-  }));
+  return [...byType].map(([typeId, sides]) => {
+    const fights = competition.get(typeId);
+    return {
+      typeId,
+      buy: scanSide(sides.buy, true, fights?.buy ?? null),
+      sell: scanSide(sides.sell, false, fights?.sell ?? null),
+    };
+  });
 }
 
-function scanSide(orders: readonly ScanOrder[], isBuy: boolean): TradeScanSideRes | null {
+function scanSide(
+  orders: readonly ScanOrder[],
+  isBuy: boolean,
+  competition: CompetitionSideRes | null,
+): TradeScanSideRes | null {
   if (orders.length === 0) {
     return null;
   }
@@ -50,5 +60,5 @@ function scanSide(orders: readonly ScanOrder[], isBuy: boolean): TradeScanSideRe
       depth1Pct += order.volumeRemain;
     }
   }
-  return { bestPrice, orderCount: orders.length, depth1Pct };
+  return { bestPrice, orderCount: orders.length, depth1Pct, competition };
 }

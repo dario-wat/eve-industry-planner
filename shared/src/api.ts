@@ -215,6 +215,63 @@ export type TradeActivityRes = {
   last24h: TradeActivityStationRes[];
   /** Newest reprices and new orders first. */
   recent: TradeActivityEventRes[];
+  /** Fights for the top at the sell station. */
+  competition: TradeCompetitionRes;
+};
+
+/**
+ * How the top of one side is fought over at a trading station, from the top-of-book record the
+ * 5-minute poll keeps for candidates. Null on a side with no record.
+ */
+export type CompetitionSideRes = {
+  /** Hours of record in the window, without daily downtime. */
+  coveredHours: number;
+  /** Times a different order took the top at a better price. */
+  undercuts: number;
+  /** coveredHours / undercuts; null when nobody undercut. */
+  hoursPerUndercut: number | null;
+  /** Different orders that undercut. A trader replacing orders counts more than once. */
+  competitors: number;
+  /** Median undercut, as a share of the price it beat. */
+  medianUndercut: number | null;
+  /**
+   * Median move of the top toward the other side over 24 hours, as a share of the price: how
+   * far ahead of a day-old order the top is. Negative when it moved away. Null until a day and a
+   * few hours are recorded.
+   */
+  driftPerDay: number | null;
+};
+
+export type TopCause = 'start' | 'beaten' | 'repriced' | 'left';
+
+/** A change of the order on top. orderId and price are null when the side went empty. */
+export type TopChangeRes = {
+  observedAt: string;
+  isBuy: boolean;
+  cause: TopCause;
+  orderId: number | null;
+  price: number | null;
+  previousPrice: number | null;
+};
+
+/** One spell of an order on top, ended by an undercut or by the order leaving. */
+export type TopTenureRes = { minutes: number; beaten: boolean };
+
+export type TradeCompetitionSideRes = {
+  stats: CompetitionSideRes | null;
+  /** Undercuts in the heatmap window per UTC weekday (0 = Monday) and hour. */
+  heatmap: number[][];
+  /** Spells that started and ended in the stats window. */
+  tenures: TopTenureRes[];
+};
+
+export type TradeCompetitionRes = {
+  windowDays: number;
+  heatmapDays: number;
+  buy: TradeCompetitionSideRes;
+  sell: TradeCompetitionSideRes;
+  /** Newest first. */
+  recent: TopChangeRes[];
 };
 
 export type OrderStandingRes =
@@ -311,6 +368,7 @@ export type TradeScanSideRes = {
   orderCount: number;
   /** Units within 1% of the best price. */
   depth1Pct: number;
+  competition: CompetitionSideRes | null;
 };
 
 /** Null on a side with no competing orders. */

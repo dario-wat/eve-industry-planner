@@ -11,6 +11,7 @@ import { MarketOrderEvent } from '../market_order_book/MarketOrderEvent';
 import TradeSettingsService from '../trade_settings/TradeSettingsService';
 import LocationNameService from '../../core/query/LocationNameService';
 import { activityDays, ActivityDayRow, utcDayStart } from './activityDays';
+import TradeCompetitionService from './TradeCompetitionService';
 
 export const ACTIVITY_DAYS = 30;
 const RECENT_EVENTS = 50;
@@ -41,6 +42,7 @@ export default class TradeActivityService {
   constructor(
     private readonly tradeSettingsService: TradeSettingsService,
     private readonly locationNameService: LocationNameService,
+    private readonly tradeCompetitionService: TradeCompetitionService,
   ) { }
 
   public async genxActivity(actorContext: ActorContext, typeId: number): Promise<TradeActivityRes> {
@@ -52,7 +54,7 @@ export default class TradeActivityService {
     const select = <T extends object>(sql: string, replacements: Record<string, unknown>) =>
       sequelize.query<T>(sql, { replacements, type: QueryTypes.SELECT });
 
-    const [dayRows, stationRows, eventRows] = await Promise.all([
+    const [dayRows, stationRows, eventRows, competition] = await Promise.all([
       // Sell orders compete only at the sell station; buy orders anywhere in the book can.
       select<ActivityDayRow>(
         `SELECT DATE_FORMAT(observed_at, '%Y-%m-%d') AS day, is_buy, kind,
@@ -79,6 +81,7 @@ export default class TradeActivityService {
         LIMIT ${RECENT_EVENTS}`,
         { typeId, since },
       ),
+      this.tradeCompetitionService.genxItemCompetition(sellLocationId, typeId),
     ]);
 
     const names = await this.locationNameService.genShortNames(actorContext, [
@@ -102,6 +105,7 @@ export default class TradeActivityService {
         price: row.price,
         previousPrice: row.previous_price,
       })),
+      competition,
     };
   }
 

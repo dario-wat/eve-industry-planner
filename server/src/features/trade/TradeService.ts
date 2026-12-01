@@ -14,6 +14,7 @@ import MarketHistorySummaryService, {
 } from '../market_history/MarketHistorySummaryService';
 import { THE_FORGE } from '../../const/IDs';
 import { tradeScanItems } from './tradeScan';
+import TradeCompetitionService from './TradeCompetitionService';
 
 /** The book changes once per 5-minute poll; a short cache spares reloading it on every visit. */
 const SCAN_CACHE_MS = 60_000;
@@ -27,6 +28,7 @@ export default class TradeService {
     private readonly tradeSettingsService: TradeSettingsService,
     private readonly locationNameService: LocationNameService,
     private readonly marketHistorySummaryService: MarketHistorySummaryService,
+    private readonly tradeCompetitionService: TradeCompetitionService,
   ) {
     this.genScanAt = memoize(this.genScanAt.bind(this), {
       primitive: true,
@@ -91,7 +93,13 @@ export default class TradeService {
       CANDIDATE_MIN_DAYS_TRADED,
       CANDIDATE_MIN_MEDIAN_DAILY_ISK,
     );
-    const { orders, observedAt } = await genStoredScanBook(locationId, typeIds);
-    return { observedAt, items: tradeScanItems(orders, { locationId, systemId }) };
+    const [{ orders, observedAt }, competition] = await Promise.all([
+      genStoredScanBook(locationId, typeIds),
+      this.tradeCompetitionService.genStationCompetition(locationId, typeIds),
+    ]);
+    return {
+      observedAt,
+      items: tradeScanItems(orders, { locationId, systemId }, competition),
+    };
   }
 }

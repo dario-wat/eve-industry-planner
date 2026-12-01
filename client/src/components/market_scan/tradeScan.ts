@@ -1,4 +1,10 @@
-import { FeeRates, relistBudget, roundTrip, TradeScanRes } from '@internal/shared';
+import {
+  CompetitionSideRes,
+  FeeRates,
+  relistBudget,
+  roundTrip,
+  TradeScanRes,
+} from '@internal/shared';
 import { ScanRow } from './marketHistoryScan';
 
 export type TradeTier = 'good' | 'middle' | 'bad';
@@ -30,6 +36,13 @@ export type TradeRow = {
   profitPerDay: number;
   maxBuyRelists: number | null;
   maxSellRelists: number | null;
+  buyCompetition: CompetitionSideRes | null;
+  sellCompetition: CompetitionSideRes | null;
+  /**
+   * ISK per unit the tops on both sides move toward each other in a day, over profit per unit:
+   * how much of the profit a day of following the top costs. Null without drift on a side.
+   */
+  driftOfProfit: number | null;
 };
 
 export type TradeRowOptions = {
@@ -70,6 +83,8 @@ export function tradeRows(
     };
     const trip = roundTrip(input);
     const budget = relistBudget(input);
+    const buyCompetition = item.buy.competition;
+    const sellCompetition = item.sell.competition;
     result.push({
       typeId: row.typeId,
       name: row.name,
@@ -95,22 +110,58 @@ export function tradeRows(
       profitPerDay: trip.profitPerUnit * unitsPerDay,
       maxBuyRelists: budget.maxBuyRelists,
       maxSellRelists: budget.maxSellRelists,
+      buyCompetition,
+      sellCompetition,
+      driftOfProfit: driftOfProfit(
+        buyCompetition?.driftPerDay ?? null,
+        sellCompetition?.driftPerDay ?? null,
+        buyPrice,
+        sellPrice,
+        trip.profitPerUnit,
+      ),
     });
   }
   return result;
+}
+
+/** A top moving away from the other side is no cost, so only moves toward it count. */
+function driftOfProfit(
+  buyDrift: number | null,
+  sellDrift: number | null,
+  buyPrice: number,
+  sellPrice: number,
+  profitPerUnit: number,
+): number | null {
+  if (buyDrift === null || sellDrift === null) {
+    return null;
+  }
+  const iskPerDay = Math.max(0, buyDrift) * buyPrice + Math.max(0, sellDrift) * sellPrice;
+  return profitPerUnit > 0 ? iskPerDay / profitPerUnit : Infinity;
+}
+
+/** The faster-moving side's drift; null when neither side has one. */
+export function worstDrift(row: TradeRow): number | null {
+  const drifts = [row.buyCompetition?.driftPerDay, row.sellCompetition?.driftPerDay]
+    .filter((drift): drift is number => drift != null);
+  return drifts.length === 0 ? null : Math.max(...drifts);
 }
 
 export type TradeFilters = {
   minMargin: number | null;
   minProfitPerDay: number | null;
   minUnitsPerDay: number | null;
+  /** Rows without a drift yet are kept. */
+  maxDriftPerDay: number | null;
 };
 
 export function filterTradeRows(rows: readonly TradeRow[], filters: TradeFilters): TradeRow[] {
-  return rows.filter((row) =>
-    (filters.minMargin == null || row.margin >= filters.minMargin)
-    && (filters.minProfitPerDay == null || row.profitPerDay >= filters.minProfitPerDay)
-    && (filters.minUnitsPerDay == null || row.unitsPerDay >= filters.minUnitsPerDay));
+  return rows.filter((row) => {
+    const drift = worstDrift(row);
+    return (filters.minMargin == null || row.margin >= filters.minMargin)
+      && (filters.minProfitPerDay == null || row.profitPerDay >= filters.minProfitPerDay)
+      && (filters.minUnitsPerDay == null || row.unitsPerDay >= filters.minUnitsPerDay)
+      && (filters.maxDriftPerDay == null || drift === null || drift <= filters.maxDriftPerDay);
+  });
 }
 
 export const RELISTS_GOOD = 5;
@@ -144,4 +195,34 @@ export function depthDays(row: TradeRow): number {
 export function depthTier(row: TradeRow): TradeTier {
   const days = depthDays(row);
   return days <= DEPTH_DAYS_GOOD ? 'good' : days > DEPTH_DAYS_BAD ? 'bad' : 'middle';
+}
+
+export const UNDERCUT_HOURS_GOOD = 12;
+export const UNDERCUT_HOURS_BAD = 1;
+export const DRIFT_OF_PROFIT_GOOD = 0.25;
+export const DRIFT_OF_PROFIT_BAD = 0.75;
+
+/** Hours between undercuts on the more contested side; Infinity when neither was undercut. */
+export function undercutHours(row: TradeRow): number | null {
+  const sides = [row.buyCompetition, row.sellCompetition];
+  if (sides.some((side) => side === null)) {
+    return null;
+  }
+  return Math.min(...sides.map((side) => side!.hoursPerUndercut ?? Infinity));
+}
+
+export function undercutTier(row: TradeRow): TradeTier | null {
+  const hours = undercutHours(row);
+  if (hours === null) {
+    return null;
+  }
+  return hours >= UNDERCUT_HOURS_GOOD ? 'good' : hours < UNDERCUT_HOURS_BAD ? 'bad' : 'middle';
+}
+
+export function driftTier(row: TradeRow): TradeTier | null {
+  const share = row.driftOfProfit;
+  if (share === null) {
+    return null;
+  }
+  return share <= DRIFT_OF_PROFIT_GOOD ? 'good' : share >= DRIFT_OF_PROFIT_BAD ? 'bad' : 'middle';
 }

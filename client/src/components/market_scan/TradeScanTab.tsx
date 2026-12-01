@@ -12,6 +12,7 @@ import {
 import { DataGrid, GridColDef } from '@mui/x-data-grid';
 import {
   BookSide,
+  CompetitionSideRes,
   CharacterFeeRatesRes,
   TradeFeeRatesRes,
   TradeScanRes,
@@ -21,6 +22,7 @@ import {
   formatNumber,
   formatNumberScale,
   formatShare,
+  formatSignedPercent,
 } from 'common/format';
 import { WorkspaceFill } from 'components/util/WorkspacePage';
 import {
@@ -30,23 +32,34 @@ import {
   sideColor,
 } from 'components/market_history/tradeVisuals';
 import { RichHelp, RichTooltip, TierIcon } from 'components/util/RichTooltip';
+import {
+  MIN_COVERED_HOURS,
+  formatHours,
+} from 'components/market_history/competition';
 import { ScanRow, parseFloor, parseIskMillions, parsePercent } from './marketHistoryScan';
 import { ItemCell } from './scanCells';
 import {
   DEPTH_DAYS_BAD,
   DEPTH_DAYS_GOOD,
+  DRIFT_OF_PROFIT_BAD,
+  DRIFT_OF_PROFIT_GOOD,
   ORDERS_BAD,
   ORDERS_GOOD,
   RELISTS_BAD,
   RELISTS_GOOD,
   TradeRow,
   TradeTier,
+  UNDERCUT_HOURS_BAD,
+  UNDERCUT_HOURS_GOOD,
   depthDays,
   depthTier,
+  driftTier,
   filterTradeRows,
   ordersTier,
   relistsTier,
   tradeRows,
+  undercutHours,
+  undercutTier,
 } from './tradeScan';
 import { smallGridSx } from 'components/util/dataGridStyles';
 
@@ -67,6 +80,8 @@ export type TradeScanState = {
   setMinProfitText: (text: string) => void;
   minUnitsText: string;
   setMinUnitsText: (text: string) => void;
+  maxDriftText: string;
+  setMaxDriftText: (text: string) => void;
   feesKnown: boolean;
   volumeShareValid: boolean;
   /** Candidates priced as trades, after the trade filters. */
@@ -86,6 +101,7 @@ export function useTradeScan(active: boolean, windowRows: ScanRow[]): TradeScanS
   const [minMarginText, setMinMarginText] = useState('');
   const [minProfitText, setMinProfitText] = useState('');
   const [minUnitsText, setMinUnitsText] = useState(DEFAULT_MIN_UNITS_TEXT);
+  const [maxDriftText, setMaxDriftText] = useState('');
 
   useEffect(() => {
     if (active && !requested) {
@@ -115,8 +131,9 @@ export function useTradeScan(active: boolean, windowRows: ScanRow[]): TradeScanS
       minMargin: parsePercent(minMarginText),
       minProfitPerDay: parseIskMillions(minProfitText),
       minUnitsPerDay: parseFloor(minUnitsText),
+      maxDriftPerDay: parsePercent(maxDriftText),
     }),
-    [allRows, minMarginText, minProfitText, minUnitsText],
+    [allRows, minMarginText, minProfitText, minUnitsText, maxDriftText],
   );
 
   return {
@@ -133,6 +150,8 @@ export function useTradeScan(active: boolean, windowRows: ScanRow[]): TradeScanS
     setMinProfitText,
     minUnitsText,
     setMinUnitsText,
+    maxDriftText,
+    setMaxDriftText,
     feesKnown: buyRates != null && sellRates != null,
     volumeShareValid: volumeShare != null,
     rows,
@@ -181,6 +200,12 @@ export function TradeScanControls({ state }: { state: TradeScanState }) {
         onChange={(event) => state.setMinUnitsText(event.target.value)}
         sx={{ width: 120 }}
       />
+      <TextField
+        label="Max drift/day %"
+        value={state.maxDriftText}
+        onChange={(event) => state.setMaxDriftText(event.target.value)}
+        sx={{ width: 130 }}
+      />
     </Box>
   );
 }
@@ -204,6 +229,8 @@ export function TradeScanSummary({ state }: { state: TradeScanState }) {
 
 /** The book spread counts as out of line when it is this many times the usual spread. */
 const WIDE_SPREAD_FACTOR = 1.5;
+/** The server's competition window. */
+const COMPETITION_DAYS = 7;
 
 const baseColumns: GridColDef<TradeRow>[] = [
   {
@@ -310,6 +337,74 @@ const baseColumns: GridColDef<TradeRow>[] = [
     buy: (row) => ({ text: formatNumber(row.buyOrders) }),
     sell: (row) => ({ text: formatNumber(row.sellOrders) }),
   }),
+  pairColumn({
+    field: 'undercuts',
+    headerName: 'Undercut',
+    width: 112,
+    help: {
+      summary: `How often a different order took the top at a better price, over the last `
+        + `${COMPETITION_DAYS} days at the sell station: hours of record per undercut. Underlined `
+        + `where under ${MIN_COVERED_HOURS} hours are recorded.`,
+      buy: 'Undercuts among buy orders a seller at the sell station can fill.',
+      sell: 'Undercuts among sell orders at the sell station.',
+      good: `Every ${UNDERCUT_HOURS_GOOD}h or less often. The top stays yours for a good part of `
+        + 'a day.',
+      middle: `Between every ${UNDERCUT_HOURS_BAD}h and ${UNDERCUT_HOURS_GOOD}h. Expect to be `
+        + 'behind when you come back; Drift/day says how far.',
+      bad: `More often than every ${UNDERCUT_HOURS_BAD}h. A repricing war.`,
+      footer: 'The icon and the sort go by the side undercut more often.',
+    },
+    sortValue: (row) => undercutHours(row) ?? -1,
+    tier: undercutTier,
+    buy: (row) => undercutPart(row.buyCompetition),
+    sell: (row) => undercutPart(row.sellCompetition),
+  }),
+  pairColumn({
+    field: 'drift',
+    headerName: 'Drift/day',
+    width: 128,
+    help: {
+      summary: 'How far the top moves toward the other side in a day, as a share of the price: '
+        + 'how far behind a day-old order at the top would be. Median of hourly samples over the '
+        + `last ${COMPETITION_DAYS} days. Negative when the top moved away. Needs a little over a `
+        + 'day of record.',
+      buy: 'How much the best buy price a seller at the sell station can fill rises in a day.',
+      sell: 'How much the best sell price at the sell station falls in a day.',
+      good: `Both sides together move less than ${formatShare(DRIFT_OF_PROFIT_GOOD)} of the `
+        + 'profit per unit in a day. One relist a day keeps you near the top cheaply.',
+      middle: `${formatShare(DRIFT_OF_PROFIT_GOOD)}–${formatShare(DRIFT_OF_PROFIT_BAD)} of the `
+        + 'profit per unit a day.',
+      bad: `${formatShare(DRIFT_OF_PROFIT_BAD)} or more of the profit per unit a day. `
+        + 'Competitors eat the spread faster than you follow.',
+      footer: 'The sort goes by the faster-moving side.',
+    },
+    sortValue: (row) => Math.max(
+      row.buyCompetition?.driftPerDay ?? -Infinity,
+      row.sellCompetition?.driftPerDay ?? -Infinity,
+    ),
+    tier: driftTier,
+    buy: (row) => driftPart(row.buyCompetition),
+    sell: (row) => driftPart(row.sellCompetition),
+  }),
+  pairColumn({
+    field: 'rivals',
+    headerName: 'Rivals',
+    width: 92,
+    help: {
+      summary: `Different orders that undercut in the last ${COMPETITION_DAYS} days. A trader who `
+        + 'replaces orders instead of repricing counts more than once, and your own orders count '
+        + 'too, so this is an upper bound on traders.',
+      buy: 'Buy orders that undercut.',
+      sell: 'Sell orders that undercut.',
+      footer: 'Sorted by the side with more.',
+    },
+    sortValue: (row) => Math.max(
+      row.buyCompetition?.competitors ?? 0,
+      row.sellCompetition?.competitors ?? 0,
+    ),
+    buy: (row) => rivalsPart(row.buyCompetition),
+    sell: (row) => rivalsPart(row.sellCompetition),
+  }),
   numberColumn('medianUnits', 'Volume/day', formatUnits, 'Median units traded per day in The '
     + 'Forge in the window picked above: the whole market, not your share.', 64),
   pairColumn({
@@ -403,6 +498,35 @@ export default function TradeScanTab(props: {
       </WorkspaceFill>
     </>
   );
+}
+
+function coverageNote(stats: CompetitionSideRes): string | undefined {
+  return stats.coveredHours < MIN_COVERED_HOURS
+    ? `Only ${formatHours(stats.coveredHours)} of record`
+    : undefined;
+}
+
+function undercutPart(stats: CompetitionSideRes | null): PairPart {
+  if (stats === null) {
+    return { text: '—' };
+  }
+  return {
+    text: stats.hoursPerUndercut === null ? 'none' : formatHours(stats.hoursPerUndercut),
+    note: coverageNote(stats),
+  };
+}
+
+function driftPart(stats: CompetitionSideRes | null): PairPart {
+  if (stats?.driftPerDay == null) {
+    return { text: '—' };
+  }
+  return { text: formatSignedPercent(stats.driftPerDay), note: coverageNote(stats) };
+}
+
+function rivalsPart(stats: CompetitionSideRes | null): PairPart {
+  return stats === null
+    ? { text: '—' }
+    : { text: formatNumber(stats.competitors), note: coverageNote(stats) };
 }
 
 const MAX_SHOWN_RELISTS = 99;

@@ -33,7 +33,7 @@ test('sell side: only sell orders at the station; best is the lowest, depth with
   assert.deepEqual(item, {
     typeId: 34,
     buy: null,
-    sell: { bestPrice: 100, orderCount: 3, depth1Pct: 30 },
+    sell: { bestPrice: 100, orderCount: 3, depth1Pct: 30, competition: null },
   });
 });
 
@@ -53,7 +53,7 @@ test('buy side: every buy order that reaches the station; best is the highest', 
   ], STATION);
   assert.deepEqual(item, {
     typeId: 34,
-    buy: { bestPrice: 100, orderCount: 3, depth1Pct: 35 },
+    buy: { bestPrice: 100, orderCount: 3, depth1Pct: 35, competition: null },
     sell: null,
   });
 });
