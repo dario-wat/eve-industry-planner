@@ -5,10 +5,11 @@
  * Examples:
  *   npm run sync-market-history -- --type-ids 34,44992
  *   npm run sync-market-history -- --candidates
- *   npm run sync-market-history -- --region 10000002
+ *   npm run sync-market-history -- --region 10000002 --full
  */
 import 'reflect-metadata';
 import 'dotenv/config';
+import { addIsoDays, closedUtcDay } from '@internal/shared';
 
 import Container from 'typedi';
 import { Sequelize } from 'sequelize';
@@ -24,6 +25,9 @@ import MarketHistorySummaryService, {
   CANDIDATE_MIN_MEDIAN_DAILY_ISK,
   CANDIDATE_WINDOW_DAYS,
 } from '../features/market_history/MarketHistorySummaryService';
+
+/** ESI occasionally revises recent days; older rows are already stored. */
+const WRITE_DAYS = 30;
 
 function parsePositiveInt(value: string, flag: string): number {
   const parsed = Number(value);
@@ -44,12 +48,13 @@ function parseIdList(value: string, flag: string): number[] {
   return ids.map((id) => parsePositiveInt(id, flag));
 }
 
-type Cli = { regionId: number; typeIds: number[] | null; candidates: boolean };
+type Cli = { regionId: number; typeIds: number[] | null; candidates: boolean; full: boolean };
 
 function parseArgs(argv: string[]): Cli {
   let regionId = THE_FORGE;
   let typeIds: number[] | null = null;
   let candidates = false;
+  let full = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -62,6 +67,9 @@ function parseArgs(argv: string[]): Cli {
         break;
       case '--candidates':
         candidates = true;
+        break;
+      case '--full':
+        full = true;
         break;
       case '--help':
       case '-h':
@@ -76,7 +84,7 @@ function parseArgs(argv: string[]): Cli {
   if (candidates && typeIds !== null) {
     throw new Error('--candidates and --type-ids cannot be combined');
   }
-  return { regionId, typeIds, candidates };
+  return { regionId, typeIds, candidates, full };
 }
 
 function jobName(cli: Cli): string {
@@ -127,6 +135,8 @@ Options:
   --region <id>           Region id (default: ${THE_FORGE} / The Forge)
   --type-ids <id,...>     Fetch only these type ids (default: all tradeable types)
   --candidates            Fetch only candidate types (from the 30-day summaries)
+  --full                  Write every day ESI returns (default: the last ${WRITE_DAYS} days,
+                          or everything for types with no older history stored)
 
 History is fetched from public ESI (no login required).
 `);
@@ -171,6 +181,8 @@ async function genxSync(cli: Cli) {
   const typeLabel = cli.candidates ? 'candidates' : cli.typeIds?.join(',') ?? 'all tradeable';
   console.log(`Type ids: ${typeLabel}`);
   console.log(`Types to fetch: ${resolvedTypeIds.length}`);
+  const writeSince = cli.full ? null : addIsoDays(closedUtcDay(), -(WRITE_DAYS - 1));
+  console.log(`Writing: ${writeSince === null ? 'all days' : `from ${writeSince}`}`);
 
   let lastProgress: MarketHistoryIngestProgress | null = null;
   const result = await syncService.genSync(
@@ -187,6 +199,7 @@ async function genxSync(cli: Cli) {
       }
       writeProgress(`\rSummaries ${completed}/${total} types`);
     },
+    { writeSince },
   );
   if (resolvedTypeIds.length === 0) {
     writeProgress('\n');
@@ -204,6 +217,8 @@ async function genxSync(cli: Cli) {
     typeCount: ingest.typeCount,
     typesSucceeded: ingest.typesSucceeded,
     typesFailed: ingest.typesFailed,
+    typesNotFound: ingest.typesNotFound,
+    writeSince,
     requests: progress?.completedRequests ?? 0,
     mbFetched: Number(((progress?.bytesFetched ?? 0) / (1024 * 1024)).toFixed(1)),
     rowsUpserted: ingest.rowsUpserted,

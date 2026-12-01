@@ -1,8 +1,8 @@
 [Unit]
-Description=Market history for all tradeable types, monthly
+Description=Market history for all tradeable types, daily
 
 [Timer]
-OnCalendar=*-*-01 11:30:00 UTC
+OnCalendar=*-*-* 11:30:00 UTC
 Persistent=true
 Unit=eip-job@history-all.service
 

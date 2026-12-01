@@ -325,7 +325,7 @@ const LAYERS = [
     math: "Between two polls, an order whose `volume_remain` dropped by n contributed n units of traded volume on its own side of the book. An order that disappeared while `volume_remain > 0` either expired or was cancelled — use `issued + duration` to tell which.",
     trap: "An order that vanishes is ambiguous between 'fully filled' and 'cancelled'. Do not silently count disappearances as trades; carry an explicit `ambiguous` state, because conflating the two is what makes naive volume estimates wrong on illiquid items." },
   { name: "Daily market-history warehouse", tier: "Foundation", done: true,
-    status: "Done for The Forge tradeable types: daily rows in `esi_market_history_daily`, and 7/30/90-day medians in `derived_market_history_summary`. Pi timers run it at 11:30 UTC: candidate types daily, all tradeable types on the 1st of each month.",
+    status: "Done for The Forge tradeable types: daily rows in `esi_market_history_daily`, and 7/30/90-day medians in `derived_market_history_summary`. A Pi timer runs it for all tradeable types daily at 11:30 UTC, writing the last 30 days (older rows are already stored), so the trade reconcile has each day's volume for every item.",
     one: "Mirror `GET /markets/{region_id}/history/` into your own table, per type per region, and never delete rows.",
     why: "ESI serves history from the start of the previous calendar year and no further. Your own copy accumulates indefinitely, which is what lets you ask multi-year seasonality questions later. It is also dirt cheap: one request per type per region per day, and the route only refreshes once daily at 11:05.",
     inputs: "One request per (region, type) pair per day. Backfill once, then append.",

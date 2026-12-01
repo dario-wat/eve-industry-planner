@@ -84,10 +84,17 @@ wait_healthy() {
 }
 
 # Timers the user disabled by hand stay disabled; only timers new to this Pi get enabled.
+# Timers removed from the repo are stopped and deleted.
 install_timers() {
   mkdir -p "$UNIT_DIR"
   local new_timers=()
   local unit
+  for unit in "$UNIT_DIR"/eip-*.timer; do
+    if [ -e "$unit" ] && [ ! -e "systemd/$(basename "$unit")" ]; then
+      systemctl --user disable --now "$(basename "$unit")"
+      rm "$unit"
+    fi
+  done
   for unit in systemd/*.timer; do
     if [ ! -e "$UNIT_DIR/$(basename "$unit")" ]; then
       new_timers+=("$(basename "$unit")")

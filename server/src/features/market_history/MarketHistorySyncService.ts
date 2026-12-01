@@ -1,6 +1,7 @@
 import { Service } from 'typedi';
 import { THE_FORGE } from '../../const/IDs';
 import MarketHistoryIngestService, {
+  MarketHistoryIngestOptions,
   MarketHistoryIngestProgress,
   MarketHistoryIngestResult,
 } from './MarketHistoryIngestService';
@@ -13,7 +14,6 @@ export type MarketHistorySyncResult = {
 
 /**
  * Fetches regional history, then rewrites summaries for those same types.
- * The script and the Lambdas differ only in which type ids they pass.
  * Null means every tradeable type.
  */
 @Service()
@@ -32,12 +32,14 @@ export default class MarketHistorySyncService {
     regionId: number = THE_FORGE,
     onIngestProgress?: (progress: MarketHistoryIngestProgress) => void,
     onSummaryProgress?: (completedTypes: number, totalTypes: number) => void,
+    options?: MarketHistoryIngestOptions,
   ): Promise<MarketHistorySyncResult> {
     const resolvedTypeIds = this.resolveTypeIds(typeIds);
     const ingest = await this.ingestService.genIngest(
       resolvedTypeIds,
       regionId,
       onIngestProgress,
+      options,
     );
     const summary = await this.summaryService.genRefresh(
       resolvedTypeIds,
