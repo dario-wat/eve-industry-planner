@@ -9,6 +9,7 @@ import { stationModelDefine } from '../core/sde/models/Station';
 import { marketGroupModelDefine } from '../core/sde/models/MarketGroup';
 import { npcCorporationModelDefine } from '../core/sde/models/NpcCorporation';
 import { solarSystemModelDefine } from '../core/sde/models/SolarSystem';
+import { sdeReleaseModelDefine } from '../core/sde/models/SdeRelease';
 import { plannedProductModelDefine } from '../features/planned_product/PlannedProduct';
 import { materialStationModelDefine } from '../features/material_station/MaterialStation';
 import { esiAccountModelDefine } from '../core/esi/models/EsiAccount';
@@ -64,9 +65,7 @@ export function initDatabaseSequelize(): Sequelize {
   return sequelize;
 }
 
-// Every new model definer needs to be added here
-// Do not use this in the SDE script because all
-// tables will be dropped.
+// Every new model definer needs to be added here.
 export function initDatabase(): void {
   const sequelize = initDatabaseSequelize();
 
@@ -80,6 +79,7 @@ export function initDatabase(): void {
   npcCorporationModelDefine(sequelize);
 
   blueprintModelDefine(sequelize);
+  sdeReleaseModelDefine(sequelize);
 
   // App models (non-SDE)
   accountModelDefine(sequelize);
@@ -129,4 +129,5 @@ export function initDatabaseForSdeScript(): void {
   npcCorporationModelDefine(sequelize);
 
   blueprintModelDefine(sequelize);
+  sdeReleaseModelDefine(sequelize);
 }

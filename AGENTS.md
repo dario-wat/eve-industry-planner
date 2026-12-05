@@ -19,7 +19,7 @@ Node `>=26` (`.nvmrc` / `.node-version`). TypeScript everywhere. Windows dev mac
 | `docs/` | Design notes (`market.md`: the market catalog → tradeable → candidates plan). |
 | `.cursor/rules/` | Agent rules (mirrored in this file). |
 | `.claude/skills/query-mysql/` | Read-only MySQL query skill (Cursor loads `.claude/skills` too). |
-| `sde/` | Gitignored. Raw SDE YAML files read by `npm run load-sde`. |
+| `sde/` | Gitignored. SDE JSONL files that `npm run load-sde` downloads into `sde/<release>/`. |
 | `server/dist/` | Gitignored build output. Don't edit it. |
 
 ## Commands
@@ -31,7 +31,7 @@ From the repo root:
 - `npm run server-build`: first-time setup (shared, `eve-esi`, server deps).
 - `npm run shared-build`: rebuild `shared/dist` after editing `shared/src`. The client and server import the built output, not the source.
 - `npm run eve-esi-build`: rebuild `libs/eve-esi/dist` after editing `libs/eve-esi/src`.
-- `npm run load-sde`: load SDE YAML from `sde/` into the `sde_*` tables (`SDE_LOAD_QUIET=1` to silence).
+- `npm run load-sde -- [--force] [--allow-shrink]`: download the latest SDE release from `sde.evetech.net` and load it into the `sde_*` tables. Skips a release that `sde_release` says is already loaded unless `--force`. Refuses a table with under 90% of its current rows unless `--allow-shrink`. `SDE_LOAD_QUIET=1` silences it. Restart the server afterwards.
 - `npm run sync-market-history -- [--region <id>] [--type-ids 34,44992 | --candidates] [--full]`: ESI market history → `esi_market_history_daily`, then rebuilds `derived_market_history_summary` (default region The Forge, default all tradeable types). Writes only the last 30 days for types that already have older rows; `--full` writes every day ESI returns. `--candidates` limits it to candidates (see `docs/market.md`). Runs daily on the Pi at 11:30 UTC for all tradeable types.
 - `npm run sync-region-market-orders`: snapshot the Jita and Perimeter order books, diff against `esi_market_order_open`, add traded volume per day, type and side to `derived_market_trade_daily`, record changes in `derived_market_order_event` (30 days) and vanished orders with evidence in `derived_market_order_close` (1 year), and write each candidate's best price, order count and depth per side at Jita 4-4 and the Perimeter structures to `derived_market_quote` when they change (kept indefinitely), and the order on top of each side there to `derived_market_top_change` when it changes (90 days).
 - `npm run reconcile-trade-daily -- [--day YYYY-MM-DD]`: classifies a day's vanished orders as filled / cancelled / unknown (score at first miss, capped by that day's ESI history) and rebuilds the day's `filled_*` / `cancelled_*` rollup columns. Default is yesterday; runs on the Pi at 12:30 UTC.
@@ -92,7 +92,7 @@ To add an ESI endpoint: add the method and types to `libs/eve-esi/src` (`EsiClie
 - Table prefixes: `sde_*` (static data), `esi_*` (raw ESI data and tokens), `app_*` (user-created data), `derived_*` (computed from other tables). Set `tableName` explicitly and follow the prefix.
 - Sessions live in the table that `connect-session-sequelize` creates.
 - Scheduled job scripts never call `sync()`; the server owns the schema. Wrap the job body in `genxRunJob(name, fn)` (`server/src/core/job/runJob.ts`), which records status, error, summary, elapsed time, and peak memory in `app_job_runs`. `fn` returns the summary object; throw `JobFailure` to fail with a partial summary.
-- `load-sde` uses `initDatabaseForSdeScript()` and `sync({ force: true })`, which drops and recreates the SDE tables. Never point it at `initDatabase()`: every app table would be dropped.
+- `load-sde` uses `initDatabaseForSdeScript()` (SDE models only), validates every file before writing, fills `sde_*__new` staging tables, and swaps them in with one atomic `RENAME TABLE`. A failed load leaves the loaded SDE untouched. Never use `sync({ force: true })` on app tables.
 - To inspect data, use the read-only skill: `node .claude/skills/query-mysql/scripts/query.cjs --tables | --describe <t> | --stdin <<'SQL' ... SQL`. Read `.claude/skills/query-mysql/SKILL.md` first. SELECT only, never print tokens or `.env`.
 
 ## Server conventions
@@ -127,6 +127,6 @@ All request/response DTOs live in `shared/src/api.ts` (`Eve*Res`, `*Res`), expor
 - Call ESI or load SDE from the client.
 - Make ad-hoc ESI HTTP calls on the server. Go through `eve-esi` → `EsiQueryService`.
 - Edit `libs/eve-esi/dist/` or `shared/dist/` by hand.
-- Widen SDE loading to `initDatabase()`, or use `sync({ force: true })` outside the SDE script.
+- Widen SDE loading to `initDatabase()`, or use `sync({ force: true })`.
 - Write to MySQL from agent tooling, or connect with the app's `DATABASE_USERNAME` for ad-hoc queries.
 - Commit `.env`, `localhost.key/.crt/.csr`, or `sde/`.

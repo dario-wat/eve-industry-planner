@@ -49,7 +49,7 @@ DATABASE_READONLY_PASSWORD=<MYSQL_READONLY_PASSWORD>
 On an empty database:
 
 1. Run `npm run server-dev` once. `sequelize.sync` creates all tables.
-2. Run `npm run load-sde` to load the SDE from the local `sde/` folder.
+2. Run `npm run load-sde` to download the latest SDE and load it.
 
 ## 3. Server and jobs on the Pi
 
