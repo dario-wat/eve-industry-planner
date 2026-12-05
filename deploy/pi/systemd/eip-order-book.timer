@@ -1,8 +1,10 @@
 [Unit]
-Description=Region order book every 5 minutes
+Description=Region order book every 5 minutes, except during EVE downtime
 
 [Timer]
-OnCalendar=*:0/5
+# Downtime starts at 11:00 UTC; ESI fails until about 11:10.
+OnCalendar=*-*-* 00..10,12..23:00/5:00 UTC
+OnCalendar=*-*-* 11:10/5:00 UTC
 AccuracySec=1s
 Unit=eip-job@order-book.service
 

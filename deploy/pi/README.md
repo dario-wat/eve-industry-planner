@@ -84,7 +84,7 @@ systemd user timers run the jobs through `run-job.sh`. No sudo is needed; it rel
 
 | Timer | Job | When (UTC) |
 | --- | --- | --- |
-| `eip-order-book` | region order book | every 5 minutes |
+| `eip-order-book` | region order book | every 5 minutes, except 11:00 and 11:05 (downtime) |
 | `eip-history-all` | market history, all tradeable types (writes the last 30 days) | daily, 11:30 |
 | `eip-trade-reconcile` | classify yesterday's vanished orders against its history | daily, 12:30 |
 | `eip-wallet-sync` | wallet journal and transactions per logged-in character | hourly, :30 |
