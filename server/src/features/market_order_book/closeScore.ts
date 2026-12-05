@@ -1,4 +1,4 @@
-export const CLOSE_RULE_VERSION = 1;
+export const CLOSE_RULE_VERSION = 2;
 
 /** Outcome cut-offs for a score on its own. */
 export const FILLED_SCORE = 0.9;
@@ -63,7 +63,7 @@ export function scoreClose(close: ScorableClose, volume: TypeVolume | undefined)
     if (share > 1) {
       add('over_day', -0.4);
     } else if (share > 0.2) {
-      add('large', -0.2);
+      add('large', -0.1);
     } else if (share < 0.04) {
       add('small', 0.1);
     }

@@ -21,12 +21,15 @@ import { genTypeVolumes } from './typeVolumes';
 const WRITE_CHUNK = 1000;
 /** A close resolves one poll after its first miss; failed polls can stretch that. */
 const FIRST_MISS_LOOKBACK_HOURS = 6;
+/** A miss this soon after midnight may be a fill from the day before. */
+const NO_TRADES_MARGIN_MINUTES = 30;
 
-export type CloseAdjustment = 'budget_fill' | 'over_budget' | 'no_history';
+export type CloseAdjustment = 'budget_fill' | 'over_budget' | 'no_history' | 'no_trades';
 
 type CloseRow = ScorableClose & {
   order_id: number | string;
   type_id: number;
+  first_missed_at: Date;
 };
 
 type Decision = {
@@ -48,7 +51,9 @@ export type TradeReconcileResult = {
 /**
  * Re-scores one day's ambiguous closes and caps what may count as filled with the
  * day's ESI history: per type, filled closes plus partial fills can't exceed the
- * traded volume. Then rebuilds that day's filled and cancelled rollup columns.
+ * traded volume. A synced type with no history row and no partial fills seen had
+ * no trades, so its closes were cancelled. Then rebuilds that day's filled and
+ * cancelled rollup columns.
  */
 @Service()
 export default class TradeReconcileService {
@@ -62,6 +67,7 @@ export default class TradeReconcileService {
     const closes = await this.genAmbiguousCloses(day);
     const volumes = await genTypeVolumes(closes.map((close) => close.type_id));
     const tradedByType = await this.genPartialFills(day);
+    const quietFrom = new Date(dayBounds(day).start.getTime() + NO_TRADES_MARGIN_MINUTES * 60_000);
 
     const scored = closes.map((close) => ({
       close,
@@ -78,8 +84,15 @@ export default class TradeReconcileService {
     for (const [typeId, items] of byType) {
       const history = historyByType.get(typeId);
       if (history === undefined) {
+        // ESI skips a day with no trades, but very rarely also one that had trades
+        // (about 1 in 2,000 busy types a day); seeing partial fills rules that out.
+        const noTrades = volumes.has(typeId) && (tradedByType.get(typeId) ?? 0) === 0;
         for (const item of items) {
-          decisions.push(decision(item, outcomeFromScore(item.score), 'no_history'));
+          if (noTrades && new Date(item.close.first_missed_at) >= quietFrom) {
+            decisions.push(decision(item, 'cancelled', 'no_trades'));
+          } else {
+            decisions.push(decision(item, outcomeFromScore(item.score), 'no_history'));
+          }
         }
         continue;
       }
@@ -118,7 +131,7 @@ export default class TradeReconcileService {
       outcomes: tally(decisions.map((item) => item.outcome), ['filled', 'cancelled', 'unknown']),
       adjustments: tally(
         decisions.flatMap((item) => (item.adjustment === null ? [] : [item.adjustment])),
-        ['budget_fill', 'over_budget', 'no_history'],
+        ['budget_fill', 'over_budget', 'no_history', 'no_trades'],
       ),
     };
   }
@@ -152,6 +165,7 @@ export default class TradeReconcileService {
       attributes: [
         'order_id',
         'type_id',
+        'first_missed_at',
         'is_buy',
         'price',
         'volume_remain',
