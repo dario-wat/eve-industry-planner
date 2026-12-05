@@ -87,10 +87,11 @@ systemd user timers run the jobs through `run-job.sh`. No sudo is needed; it rel
 | `eip-order-book` | region order book | every 5 minutes, except 11:00 and 11:05 (downtime) |
 | `eip-history-all` | market history, all tradeable types (writes the last 30 days) | daily, 11:30 |
 | `eip-trade-reconcile` | classify yesterday's vanished orders against its history | daily, 12:30 |
+| `eip-sde` | download and load a new SDE release, if there is one; the server reloads it within 15 minutes | daily, 13:00 |
 | `eip-wallet-sync` | wallet journal and transactions per logged-in character | hourly, :30 |
 | `eip-net-worth` | net worth per logged-in character | daily, 15:00 |
 
-The history, trade reconcile, wallet sync and net worth timers catch up on a missed run after downtime. A job never overlaps itself: systemd skips a tick while the previous run is still going.
+The history, trade reconcile, SDE, wallet sync and net worth timers catch up on a missed run after downtime. A job never overlaps itself: systemd skips a tick while the previous run is still going.
 
 Deploys install the timers. To install them by hand:
 
@@ -98,11 +99,11 @@ Deploys install the timers. To install them by hand:
 mkdir -p ~/.config/systemd/user
 cp ~/eve-industry-planner/deploy/pi/systemd/* ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now eip-order-book.timer eip-history-all.timer eip-trade-reconcile.timer eip-net-worth.timer eip-wallet-sync.timer
+systemctl --user enable --now eip-order-book.timer eip-history-all.timer eip-trade-reconcile.timer eip-net-worth.timer eip-wallet-sync.timer eip-sde.timer
 systemctl --user list-timers 'eip-*'
 ```
 
-Run a job now: `systemctl --user start eip-job@history-all`. Logs: `journalctl --user-unit eip-job@order-book -n 50`. Stop all schedules: `systemctl --user disable --now eip-order-book.timer eip-history-all.timer eip-trade-reconcile.timer eip-net-worth.timer eip-wallet-sync.timer`.
+Run a job now: `systemctl --user start eip-job@history-all`. Logs: `journalctl --user-unit eip-job@order-book -n 50`. Stop all schedules: `systemctl --user disable --now eip-order-book.timer eip-history-all.timer eip-trade-reconcile.timer eip-net-worth.timer eip-wallet-sync.timer eip-sde.timer`.
 
 The server runs against the same database as the dev PC, and both run `sequelize.sync({ alter: true })` on start. Keep model changes additive until they are deployed.
 

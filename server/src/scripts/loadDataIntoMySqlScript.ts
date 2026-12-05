@@ -8,13 +8,15 @@
  * 4. Fills sde_*__new staging tables, then swaps them all in with one atomic
  *    RENAME TABLE, so a failure leaves the loaded data as it was.
  *
- * Values are stored raw, with no normalization or defaults.
- * Restart the server afterwards: EveSdeData reads these tables at startup.
+ * Values are stored raw, with no normalization or defaults. The server picks
+ * up a new release by itself within 15 minutes (EveSdeData.genReloadIfNewRelease).
+ * Runs daily on the Pi; each run is recorded in app_job_runs as `sde`.
  *
  *   npm run load-sde
  *   npm run load-sde -- --force          reload even if the release is loaded
  *   npm run load-sde -- --allow-shrink   accept a table much smaller than now
  *   SDE_LOAD_QUIET=1 npm run load-sde
+ *   SDE_DIR=/tmp/sde ...                 download somewhere other than sde/
  */
 import 'reflect-metadata';
 
@@ -37,9 +39,10 @@ import { NpcCorporation } from '../core/sde/models/NpcCorporation';
 import { Blueprint } from '../core/sde/models/Blueprint';
 import { SdeRelease } from '../core/sde/models/SdeRelease';
 import { initDatabaseForSdeScript } from '../loaders/initDatabase';
+import { genxRunJob } from '../core/job/runJob';
 
 const SDE_BASE_URL = 'https://sde.evetech.net/tranquility';
-const SDE_DIR = path.resolve(__dirname, '../../../sde');
+const SDE_DIR = path.resolve(process.env.SDE_DIR || path.join(__dirname, '../../../sde'));
 const RELEASE_PATTERN = /^\d{8}T\d{6}Z$/;
 const INSERT_CHUNK_SIZE = 2000;
 // Far fewer rows than the live table points at a bad download or a format change.
@@ -73,6 +76,13 @@ type ReleaseInfo = {
 };
 
 type Cli = { force: boolean; allowShrink: boolean };
+
+type LoadSummary = {
+  latestRelease: string;
+  previousRelease: string | null;
+  loaded: boolean;
+  rows?: Record<string, number>;
+};
 
 function log(label: string): void {
   if (!loggingEnabled) return;
@@ -376,27 +386,21 @@ async function genxPruneOldReleaseDirs(currentRelease: string): Promise<void> {
   }
 }
 
-async function run() {
-  const cli = parseArgs(process.argv.slice(2));
-
-  initDatabaseForSdeScript();
-  const sequelize = Container.get(Sequelize);
-  await sequelize.authenticate({ logging: false });
-
-  const models = [...TABLES.map((spec) => spec.model), SdeRelease];
-  for (const model of models) {
-    await model.sync({ alter: true, logging: false });
-  }
-
+async function genxLoadLatestRelease(sequelize: Sequelize, cli: Cli): Promise<LoadSummary> {
   const latest = await genxFetchLatestRelease();
   const loaded = await genLoadedRelease();
   const latestLabel =
     `${latest.release} (build ${latest.buildNumber}, ${latest.releaseDate.toISOString()})`;
   log(`Latest SDE release: ${latestLabel}`);
   log(`Loaded SDE release: ${loaded ? loaded.release : 'none'}`);
+  const summary: LoadSummary = {
+    latestRelease: latest.release,
+    previousRelease: loaded?.release ?? null,
+    loaded: false,
+  };
   if (loaded?.release === latest.release && !cli.force) {
     log('Already loaded. Use --force to reload.');
-    return;
+    return summary;
   }
 
   const releaseDir = path.join(SDE_DIR, latest.release);
@@ -461,7 +465,24 @@ async function run() {
 
   await genxPruneOldReleaseDirs(latest.release);
 
-  log(`SDE release ${latest.release} loaded. Restart the server to pick it up.`);
+  log(`SDE release ${latest.release} loaded. The server reloads it within 15 minutes.`);
+  return {
+    ...summary,
+    loaded: true,
+    rows: Object.fromEntries(
+      TABLES.map((spec) => [spec.sdeTable, rowsByTable.get(tableName(spec.model))!.length]),
+    ),
+  };
+}
+
+async function run() {
+  const cli = parseArgs(process.argv.slice(2));
+
+  initDatabaseForSdeScript();
+  const sequelize = Container.get(Sequelize);
+  await sequelize.authenticate({ logging: false });
+
+  await genxRunJob('sde', () => genxLoadLatestRelease(sequelize, cli));
 }
 
 run()

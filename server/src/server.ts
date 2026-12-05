@@ -12,8 +12,22 @@ import Container from 'typedi';
 import { initDatabase } from './loaders/initDatabase';
 import Controllers from './loaders/Controllers';
 import EveSdeData from './core/sde/EveSdeData';
-import { hoursToMilliseconds } from 'date-fns';
+import { hoursToMilliseconds, minutesToMilliseconds } from 'date-fns';
 import initSessionStore from './loaders/initSessionStore';
+
+const SDE_RELEASE_CHECK_MS = minutesToMilliseconds(15);
+
+function startSdeReleaseCheck(sdeData: EveSdeData): void {
+  setInterval(() => {
+    sdeData.genReloadIfNewRelease().then((reloaded) => {
+      if (reloaded) {
+        console.log(`SDE release ${sdeData.release} loaded`);
+      }
+    }).catch((error) => {
+      console.error('SDE reload failed, keeping the loaded release:', error);
+    });
+  }, SDE_RELEASE_CHECK_MS);
+}
 
 async function connectToDatabase(
   sequelize: Sequelize,
@@ -44,7 +58,8 @@ async function init() {
   const sdeData = await EveSdeData.init();
   Container.set(EveSdeData, sdeData);
   const sdeMb = Buffer.byteLength(JSON.stringify(sdeData)) / (1024 * 1024);
-  console.log(`SDE data loaded: ${sdeMb.toFixed(1)} MB`);
+  console.log(`SDE data loaded: release ${sdeData.release ?? 'unknown'}, ${sdeMb.toFixed(1)} MB`);
+  startSdeReleaseCheck(sdeData);
 
   const app = express();
 

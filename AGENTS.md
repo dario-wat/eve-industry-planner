@@ -31,7 +31,7 @@ From the repo root:
 - `npm run server-build`: first-time setup (shared, `eve-esi`, server deps).
 - `npm run shared-build`: rebuild `shared/dist` after editing `shared/src`. The client and server import the built output, not the source.
 - `npm run eve-esi-build`: rebuild `libs/eve-esi/dist` after editing `libs/eve-esi/src`.
-- `npm run load-sde -- [--force] [--allow-shrink]`: download the latest SDE release from `sde.evetech.net` and load it into the `sde_*` tables. Skips a release that `sde_release` says is already loaded unless `--force`. Refuses a table with under 90% of its current rows unless `--allow-shrink`. `SDE_LOAD_QUIET=1` silences it. Restart the server afterwards.
+- `npm run load-sde -- [--force] [--allow-shrink]`: download the latest SDE release from `sde.evetech.net` and load it into the `sde_*` tables. Skips a release that `sde_release` says is already loaded unless `--force`. Refuses a table with under 90% of its current rows unless `--allow-shrink`. `SDE_LOAD_QUIET=1` silences it; `SDE_DIR` changes the download folder. Runs daily on the Pi at 13:00 UTC; the server reloads a new release within 15 minutes.
 - `npm run sync-market-history -- [--region <id>] [--type-ids 34,44992 | --candidates] [--full]`: ESI market history → `esi_market_history_daily`, then rebuilds `derived_market_history_summary` (default region The Forge, default all tradeable types). Writes only the last 30 days for types that already have older rows; `--full` writes every day ESI returns. `--candidates` limits it to candidates (see `docs/market.md`). Runs daily on the Pi at 11:30 UTC for all tradeable types.
 - `npm run sync-region-market-orders`: snapshot the Jita and Perimeter order books, diff against `esi_market_order_open`, add traded volume per day, type and side to `derived_market_trade_daily`, record changes in `derived_market_order_event` (30 days) and vanished orders with evidence in `derived_market_order_close` (1 year), and write each candidate's best price, order count and depth per side at Jita 4-4 and the Perimeter structures to `derived_market_quote` when they change (kept indefinitely), and the order on top of each side there to `derived_market_top_change` when it changes (90 days).
 - `npm run reconcile-trade-daily -- [--day YYYY-MM-DD]`: classifies a day's vanished orders as filled / cancelled / unknown (score at first miss, capped by that day's ESI history) and rebuilds the day's `filled_*` / `cancelled_*` rollup columns. Default is yesterday; runs on the Pi at 12:30 UTC.
@@ -53,7 +53,7 @@ Rebuild `shared` / `eve-esi` first if you changed them, or the type-check sees t
 
 ### Request flow
 
-`server/src/server.ts`: `initDatabase()` → `sequelize.sync({ alter: true })` → `EveSdeData.init()` (all SDE loaded into memory, stored in the TypeDI container) → session (`connect-session-sequelize`, stored in MySQL) → CORS for `CLIENT_DOMAIN` → `Controllers.init(app)`. The server runs no scheduled work; jobs are scripts in `server/src/scripts/` run by systemd timers on the Pi.
+`server/src/server.ts`: `initDatabase()` → `sequelize.sync({ alter: true })` → `EveSdeData.init()` (all SDE loaded into memory, stored in the TypeDI container) → session (`connect-session-sequelize`, stored in MySQL) → CORS for `CLIENT_DOMAIN` → `Controllers.init(app)`. The server's only scheduled work is a 15-minute check of `sde_release` that reloads `EveSdeData` when the release changes; jobs are scripts in `server/src/scripts/` run by systemd timers on the Pi.
 
 `server/src/loaders/Controllers.ts`:
 
@@ -84,7 +84,7 @@ To add an ESI endpoint: add the method and types to `libs/eve-esi/src` (`EsiClie
 
 ### SDE
 
-`EveSdeData` (`server/src/core/sde/EveSdeData.ts`) is an in-memory snapshot built at startup: `types`, `typeByName`, `groups`, `categories`, `stations`, `solarSystems`, `npcCorporations`, `marketGroups`, `blueprints`, and manufacturing/reaction material and product maps, plus lookups like `categoryIdFromTypeId`, `regionIdFromStationId`, `productBlueprintFromTypeId`. Inject it and read from it. Don't query `sde_*` tables per request. IDs worth reusing live in `server/src/const/` (`IDs.ts`, `Categories.ts`, `IndustryActivity.ts`, `MetaGroups.ts`).
+`EveSdeData` (`server/src/core/sde/EveSdeData.ts`) is an in-memory snapshot built at startup and rebuilt when `load-sde` loads a new release: `types`, `typeByName`, `groups`, `categories`, `stations`, `solarSystems`, `npcCorporations`, `marketGroups`, `blueprints`, and manufacturing/reaction material and product maps, plus lookups like `categoryIdFromTypeId`, `regionIdFromStationId`, `productBlueprintFromTypeId`. Inject it and read from it, but don't keep its maps in your own fields: a reload replaces them. Don't query `sde_*` tables per request. IDs worth reusing live in `server/src/const/` (`IDs.ts`, `Categories.ts`, `IndustryActivity.ts`, `MetaGroups.ts`).
 
 ### Database
 
@@ -92,7 +92,7 @@ To add an ESI endpoint: add the method and types to `libs/eve-esi/src` (`EsiClie
 - Table prefixes: `sde_*` (static data), `esi_*` (raw ESI data and tokens), `app_*` (user-created data), `derived_*` (computed from other tables). Set `tableName` explicitly and follow the prefix.
 - Sessions live in the table that `connect-session-sequelize` creates.
 - Scheduled job scripts never call `sync()`; the server owns the schema. Wrap the job body in `genxRunJob(name, fn)` (`server/src/core/job/runJob.ts`), which records status, error, summary, elapsed time, and peak memory in `app_job_runs`. `fn` returns the summary object; throw `JobFailure` to fail with a partial summary.
-- `load-sde` uses `initDatabaseForSdeScript()` (SDE models only), validates every file before writing, fills `sde_*__new` staging tables, and swaps them in with one atomic `RENAME TABLE`. A failed load leaves the loaded SDE untouched. Never use `sync({ force: true })` on app tables.
+- `load-sde` uses `initDatabaseForSdeScript()` (SDE models and `JobRun`), never calls `sync()`, validates every file before writing, fills `sde_*__new` staging tables, and swaps them in with one atomic `RENAME TABLE`. A failed load leaves the loaded SDE untouched. Never use `sync({ force: true })` on app tables.
 - To inspect data, use the read-only skill: `node .claude/skills/query-mysql/scripts/query.cjs --tables | --describe <t> | --stdin <<'SQL' ... SQL`. Read `.claude/skills/query-mysql/SKILL.md` first. SELECT only, never print tokens or `.env`.
 
 ## Server conventions

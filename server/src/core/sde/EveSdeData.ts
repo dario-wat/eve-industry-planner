@@ -7,6 +7,7 @@ import { MarketGroup } from './models/MarketGroup';
 import { NpcCorporation } from './models/NpcCorporation';
 import { Blueprint } from './models/Blueprint';
 import { Category } from './models/Category';
+import { SdeRelease } from './models/SdeRelease';
 import { TRADE_UNIVERSE_EXCLUDED_CATEGORY_IDS } from '../../const/Categories';
 
 export type EveSdeType = {
@@ -70,39 +71,62 @@ export type EveSdeBlueprint = {
   reaction_time: number | null;
 };
 
+type SdeSnapshot = {
+  release: string | null;
+  types: { [type_id: number]: EveSdeType };
+  typeByName: { [name: string]: EveSdeType };
+  groups: { [group_id: number]: EveSdeGroup };
+  categories: { [category_id: number]: EveSdeCategory };
+  stations: { [station_id: number]: EveSdeStation };
+  solarSystems: { [solar_system_id: number]: EveSdeSolarSystem };
+  npcCorporations: { [corporation_id: number]: EveSdeNpcCorporation };
+  marketGroups: { [market_group_id: number]: EveSdeMarketGroup };
+  bpManufactureMaterialsByBlueprint: { [blueprint_id: number]: EveSdeBlueprintMaterial[] };
+  bpManufactureProductsByProduct: { [type_id: number]: EveSdeBlueprintMaterial };
+  bpReactionMaterialsByBlueprint: { [blueprint_id: number]: EveSdeBlueprintMaterial[] };
+  bpReactionProductsByProduct: { [type_id: number]: EveSdeBlueprintMaterial };
+  blueprints: { [blueprint_id: number]: EveSdeBlueprint };
+};
+
 /**
  * SDE (Static Data Export) is a collection of data that is static in the
  * EVE universe (e.g. blueprints, stations, types, ...). This data is not
- * queries through ESI, but rather downloaded as a set of YAML files.
- *
- * We use `loadDataIntoMySqlScript` script to load all YAML files into MySQL.
+ * queried through ESI, but downloaded from CCP by `npm run load-sde`
+ * (`loadDataIntoMySqlScript`), which stores it in the sde_* tables.
  *
  * All the SDE data is loaded into memory when the server starts. This data
  * is used very commonly, and the memory is not big so it's better to preload
  * everything rather than making a lot of queries into MySQL.
+ *
+ * Services keep the injected instance, so a reload replaces the snapshot
+ * inside it rather than the instance.
  */
 export default class EveSdeData {
   private static initialized: boolean = false;
+  private reloading = false;
 
-  private constructor(
-    public readonly types: { [type_id: number]: EveSdeType },
-    public readonly typeByName: { [name: string]: EveSdeType },
-    public readonly groups: { [group_id: number]: EveSdeGroup },
-    public readonly categories: { [category_id: number]: EveSdeCategory },
-    public readonly stations: { [station_id: number]: EveSdeStation },
-    public readonly solarSystems: { [solar_system_id: number]: EveSdeSolarSystem },
-    public readonly npcCorporations: { [corporation_id: number]: EveSdeNpcCorporation },
-    public readonly marketGroups: { [market_group_id: number]: EveSdeMarketGroup },
-    public readonly bpManufactureMaterialsByBlueprint: {
-      [blueprint_id: number]: EveSdeBlueprintMaterial[];
-    },
-    public readonly bpManufactureProductsByProduct: { [type_id: number]: EveSdeBlueprintMaterial },
-    public readonly bpReactionMaterialsByBlueprint: {
-      [blueprint_id: number]: EveSdeBlueprintMaterial[];
-    },
-    public readonly bpReactionProductsByProduct: { [type_id: number]: EveSdeBlueprintMaterial },
-    public readonly blueprints: { [blueprint_id: number]: EveSdeBlueprint },
-  ) {}
+  private constructor(private snapshot: SdeSnapshot) {}
+
+  public get release() { return this.snapshot.release; }
+  public get types() { return this.snapshot.types; }
+  public get typeByName() { return this.snapshot.typeByName; }
+  public get groups() { return this.snapshot.groups; }
+  public get categories() { return this.snapshot.categories; }
+  public get stations() { return this.snapshot.stations; }
+  public get solarSystems() { return this.snapshot.solarSystems; }
+  public get npcCorporations() { return this.snapshot.npcCorporations; }
+  public get marketGroups() { return this.snapshot.marketGroups; }
+  public get bpManufactureMaterialsByBlueprint() {
+    return this.snapshot.bpManufactureMaterialsByBlueprint;
+  }
+  public get bpManufactureProductsByProduct() {
+    return this.snapshot.bpManufactureProductsByProduct;
+  }
+  public get bpReactionMaterialsByBlueprint() {
+    return this.snapshot.bpReactionMaterialsByBlueprint;
+  }
+  public get bpReactionProductsByProduct() { return this.snapshot.bpReactionProductsByProduct; }
+  public get blueprints() { return this.snapshot.blueprints; }
 
   public categoryIdFromTypeId(typeId: number): number | undefined {
     const type = this.types[typeId];
@@ -169,41 +193,81 @@ export default class EveSdeData {
     if (this.initialized) {
       throw new Error('EveSdeData is already initialized!');
     }
-
-    // Raw rows: model instances for every SDE row roughly double the peak memory of a load.
-    const typesData = await Type.findAll({ raw: true }) as unknown as EveSdeType[];
-    for (const type of typesData) {
-      // MySQL returns BOOLEAN as 0/1 on raw rows.
-      type.published = type.published === null ? null : Boolean(type.published);
-    }
-    const groupsData = await Group.findAll({ raw: true }) as unknown as EveSdeGroup[];
-    const categoriesData = await Category.findAll({ raw: true }) as unknown as EveSdeCategory[];
-    const stationsData = await Station.findAll({ raw: true }) as unknown as EveSdeStation[];
-    const solarSystemsData = await SolarSystem.findAll({ raw: true }) as unknown as
-      EveSdeSolarSystem[];
-    const npcCorporationsData = await NpcCorporation.findAll({ raw: true }) as unknown as
-      EveSdeNpcCorporation[];
-    const marketGroupsData = await MarketGroup.findAll({ raw: true }) as unknown as
-      EveSdeMarketGroup[];
-    const blueprintData = await Blueprint.findAll({ raw: true }) as unknown as BlueprintRow[];
-    const blueprintIndexes = indexesFromBlueprints(blueprintData);
-
-    return new EveSdeData(
-      mapify(typesData, 'id'),
-      mapify(typesData, 'name'),
-      mapify(groupsData, 'id'),
-      mapify(categoriesData, 'id'),
-      mapify(stationsData, 'id'),
-      mapify(solarSystemsData, 'id'),
-      mapify(npcCorporationsData, 'id'),
-      mapify(marketGroupsData, 'id'),
-      blueprintIndexes.manufactureMaterialsByBlueprint,
-      blueprintIndexes.manufactureProductsByProduct,
-      blueprintIndexes.reactionMaterialsByBlueprint,
-      blueprintIndexes.reactionProductsByProduct,
-      blueprintIndexes.blueprints,
-    );
+    return new EveSdeData(await genxLoadSnapshot());
   }
+
+  /** Reloads from MySQL if `load-sde` has loaded another release since. Returns whether it did. */
+  public async genReloadIfNewRelease(): Promise<boolean> {
+    if (this.reloading) {
+      return false;
+    }
+    this.reloading = true;
+    try {
+      if (await genLoadedRelease() === this.snapshot.release) {
+        return false;
+      }
+      this.snapshot = await genxLoadSnapshot();
+      return true;
+    } finally {
+      this.reloading = false;
+    }
+  }
+}
+
+const SNAPSHOT_ATTEMPTS = 3;
+
+async function genLoadedRelease(): Promise<string | null> {
+  const row = await SdeRelease.findOne({ attributes: ['release'], raw: true });
+  return row?.release ?? null;
+}
+
+/** `load-sde` can swap tables between our reads, so a load must start and end on one release. */
+async function genxLoadSnapshot(): Promise<SdeSnapshot> {
+  for (let attempt = 0; attempt < SNAPSHOT_ATTEMPTS; attempt += 1) {
+    const release = await genLoadedRelease();
+    const snapshot = await genxReadSnapshot(release);
+    if (await genLoadedRelease() === release) {
+      return snapshot;
+    }
+  }
+  throw new Error(`The SDE release changed during each of ${SNAPSHOT_ATTEMPTS} loads`);
+}
+
+async function genxReadSnapshot(release: string | null): Promise<SdeSnapshot> {
+  // Raw rows: model instances for every SDE row roughly double the peak memory of a load.
+  const typesData = await Type.findAll({ raw: true }) as unknown as EveSdeType[];
+  for (const type of typesData) {
+    // MySQL returns BOOLEAN as 0/1 on raw rows.
+    type.published = type.published === null ? null : Boolean(type.published);
+  }
+  const groupsData = await Group.findAll({ raw: true }) as unknown as EveSdeGroup[];
+  const categoriesData = await Category.findAll({ raw: true }) as unknown as EveSdeCategory[];
+  const stationsData = await Station.findAll({ raw: true }) as unknown as EveSdeStation[];
+  const solarSystemsData = await SolarSystem.findAll({ raw: true }) as unknown as
+    EveSdeSolarSystem[];
+  const npcCorporationsData = await NpcCorporation.findAll({ raw: true }) as unknown as
+    EveSdeNpcCorporation[];
+  const marketGroupsData = await MarketGroup.findAll({ raw: true }) as unknown as
+    EveSdeMarketGroup[];
+  const blueprintData = await Blueprint.findAll({ raw: true }) as unknown as BlueprintRow[];
+  const blueprintIndexes = indexesFromBlueprints(blueprintData);
+
+  return {
+    release,
+    types: mapify(typesData, 'id'),
+    typeByName: mapify(typesData, 'name'),
+    groups: mapify(groupsData, 'id'),
+    categories: mapify(categoriesData, 'id'),
+    stations: mapify(stationsData, 'id'),
+    solarSystems: mapify(solarSystemsData, 'id'),
+    npcCorporations: mapify(npcCorporationsData, 'id'),
+    marketGroups: mapify(marketGroupsData, 'id'),
+    bpManufactureMaterialsByBlueprint: blueprintIndexes.manufactureMaterialsByBlueprint,
+    bpManufactureProductsByProduct: blueprintIndexes.manufactureProductsByProduct,
+    bpReactionMaterialsByBlueprint: blueprintIndexes.reactionMaterialsByBlueprint,
+    bpReactionProductsByProduct: blueprintIndexes.reactionProductsByProduct,
+    blueprints: blueprintIndexes.blueprints,
+  };
 }
 
 type BlueprintRow = { id: number; activities: unknown };

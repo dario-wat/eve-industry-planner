@@ -115,7 +115,7 @@ export function initDatabase(): void {
   tradeSettingsAssocsDefine();
 }
 
-// This should define ONLY SDE models
+// SDE models plus JobRun, so load-sde can record its runs.
 export function initDatabaseForSdeScript(): void {
   const sequelize = initDatabaseSequelize();
 
@@ -130,4 +130,6 @@ export function initDatabaseForSdeScript(): void {
 
   blueprintModelDefine(sequelize);
   sdeReleaseModelDefine(sequelize);
+
+  jobRunModelDefine(sequelize);
 }
