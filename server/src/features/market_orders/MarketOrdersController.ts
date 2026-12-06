@@ -3,7 +3,11 @@ import { Service } from 'typedi';
 import MarketOrdersService from './MarketOrdersService';
 import Controller from '../../core/controller/Controller';
 import ActorContext from '../../core/actor_context/ActorContext';
-import { optionalTypeId } from '../../lib/requestParams';
+import {
+  optionalTypeId,
+  requireIntArray,
+  requireString,
+} from '../../lib/requestParams';
 
 @Service()
 export default class MarketOrdersController extends Controller {
@@ -19,10 +23,6 @@ export default class MarketOrdersController extends Controller {
       '/market_orders',
       async (req: Request, res: Response, actorContext: ActorContext) => {
         const typeId = optionalTypeId(req.query.typeId);
-        if (typeId === undefined) {
-          res.status(400).send('typeId must be a positive integer');
-          return;
-        }
         const output = await this.marketOrdersService.genMarketOrdersForAccount(
           actorContext,
           typeId,
@@ -42,8 +42,8 @@ export default class MarketOrdersController extends Controller {
       async (req: Request, res: Response, actorContext: ActorContext) => {
         const output = await this.marketOrdersService.genMarketOrders(
           actorContext,
-          req.body.stationIds,
-          req.body.text
+          requireIntArray(req.body.stationIds, 'stationIds'),
+          requireString(req.body.text, 'text'),
         );
         res.json(output);
       }

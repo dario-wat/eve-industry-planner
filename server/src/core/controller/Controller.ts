@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import ActorContext from '../actor_context/ActorContext';
+import { BadRequestError } from '../../lib/requestParams';
 
 /** Helper type for the improved controller handler. */
 type RouterHandlerFn = (
@@ -55,6 +56,12 @@ function wrapHandler(method: string, route: string, handler: RouterHandlerFn) {
     try {
       await handler(req, res, res.locals.actorContext);
     } catch (error) {
+      if (error instanceof BadRequestError) {
+        if (!res.headersSent) {
+          res.status(400).send(error.message);
+        }
+        return;
+      }
       console.error(`${method} ${route} failed`, error);
       if (!res.headersSent) {
         res.status(500).send(`${method} ${route} failed`);

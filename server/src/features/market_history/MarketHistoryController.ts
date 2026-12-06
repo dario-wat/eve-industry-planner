@@ -4,6 +4,7 @@ import ActorContext from '../../core/actor_context/ActorContext';
 import Controller from '../../core/controller/Controller';
 import MarketHistoryService from './MarketHistoryService';
 import MarketHistorySummaryService from './MarketHistorySummaryService';
+import { requirePositiveInt } from '../../lib/requestParams';
 
 @Service()
 export default class MarketHistoryController extends Controller {
@@ -29,7 +30,7 @@ export default class MarketHistoryController extends Controller {
       '/market_history/:typeId',
       async (req: Request, res: Response, _actorContext: ActorContext) => {
         const output = await this.marketHistoryService.genMarketHistory(
-          Number(req.params.typeId),
+          requirePositiveInt(req.params.typeId, 'typeId'),
         );
         res.json(output);
       },

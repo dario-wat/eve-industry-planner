@@ -5,6 +5,7 @@ import Controller from '../controller/Controller';
 import { EsiCharacter } from '../esi/models/EsiCharacter';
 import EsiQueryService from '../esi/EsiQueryService';
 import { genNullOnEsiError } from '../../lib/eveUtil';
+import { requireIntArray } from '../../lib/requestParams';
 
 @Service()
 export default class AccountController extends Controller {
@@ -53,11 +54,7 @@ export default class AccountController extends Controller {
     this.appPost(
       '/selected_characters',
       async (req: Request, res: Response, actorContext: ActorContext) => {
-        const ids: unknown = req.body.characterIds;
-        if (!Array.isArray(ids) || !ids.every((id) => Number.isInteger(id))) {
-          res.status(400).send('characterIds must be an array of character IDs.');
-          return;
-        }
+        const ids = requireIntArray(req.body.characterIds, 'characterIds');
         const linkedIds = (await actorContext.genLinkedCharacters()).map((c) => c.characterId);
         const selectedIds = linkedIds.filter((id) => ids.includes(id));
         // Null means all, so characters linked later are selected too.

@@ -3,6 +3,7 @@ import { Service } from 'typedi';
 import PlannedProductService from './PlannedProductService';
 import Controller from '../../core/controller/Controller';
 import ActorContext from '../../core/actor_context/ActorContext';
+import { requirePositiveInt, requireString } from '../../lib/requestParams';
 
 @Service()
 export default class PlannedProductController extends Controller {
@@ -52,8 +53,8 @@ export default class PlannedProductController extends Controller {
       async (req: Request, res: Response, actorContext: ActorContext) => {
         const products = await this.plannedProductService.genParseAndRecreate(
           actorContext,
-          req.body.group,
-          req.body.text,
+          requireString(req.body.group, 'group'),
+          requireString(req.body.text, 'text'),
         );
         res.json(products);
       },
@@ -66,7 +67,7 @@ export default class PlannedProductController extends Controller {
         await this.plannedProductService.genDelete(
           actorContext,
           req.params.group,
-          Number(req.params.type_id),
+          requirePositiveInt(req.params.type_id, 'type_id'),
         );
         res.status(200).end();
       },
@@ -90,9 +91,9 @@ export default class PlannedProductController extends Controller {
       async (req: Request, res: Response, actorContext: ActorContext) => {
         await this.plannedProductService.genAddPlannedProduct(
           actorContext,
-          req.body.group,
-          Number(req.body.typeId),
-          req.body.quantity,
+          requireString(req.body.group, 'group'),
+          requirePositiveInt(req.body.typeId, 'typeId'),
+          requirePositiveInt(req.body.quantity, 'quantity'),
         );
         res.status(200).end();
       },

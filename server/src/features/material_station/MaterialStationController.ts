@@ -4,6 +4,7 @@ import MaterialStationService from './MaterialStationService';
 import Controller from '../../core/controller/Controller';
 import ActorContext from '../../core/actor_context/ActorContext';
 import { MaterialStationRes } from '@internal/shared';
+import { BadRequestError, requireIntArray } from '../../lib/requestParams';
 
 @Service()
 export default class MaterialStationController extends Controller {
@@ -26,9 +27,16 @@ export default class MaterialStationController extends Controller {
     this.appPost(
       '/material_stations_update',
       async (req: Request, res: Response, actorContext: ActorContext) => {
+        const body: unknown = req.body.stations;
+        if (!Array.isArray(body)) {
+          throw new BadRequestError('stations must be an array');
+        }
         const stations = await this.materialStationService.genUpdate(
           actorContext,
-          req.body.stations.map((s: MaterialStationRes) => s.station_id),
+          requireIntArray(
+            body.map((s: Partial<MaterialStationRes> | null) => s?.station_id),
+            'stations.station_id',
+          ),
         );
         res.json(stations);
       },

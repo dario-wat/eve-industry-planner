@@ -4,6 +4,7 @@ import Controller from '../../core/controller/Controller';
 import ActorContext from '../../core/actor_context/ActorContext';
 import TradeService from './TradeService';
 import TradeActivityService from './TradeActivityService';
+import { requirePositiveInt } from '../../lib/requestParams';
 
 @Service()
 export default class TradeController extends Controller {
@@ -33,11 +34,7 @@ export default class TradeController extends Controller {
     this.appGet(
       '/trade_book/:typeId',
       async (req: Request, res: Response, actorContext: ActorContext) => {
-        const typeId = Number(req.params.typeId);
-        if (!Number.isInteger(typeId) || typeId <= 0) {
-          res.status(400).send('typeId must be a positive integer');
-          return;
-        }
+        const typeId = requirePositiveInt(req.params.typeId, 'typeId');
         res.json(await this.tradeService.genxBook(actorContext, typeId));
       },
     );
@@ -45,11 +42,7 @@ export default class TradeController extends Controller {
     this.appGet(
       '/trade_activity/:typeId',
       async (req: Request, res: Response, actorContext: ActorContext) => {
-        const typeId = Number(req.params.typeId);
-        if (!Number.isInteger(typeId) || typeId <= 0) {
-          res.status(400).send('typeId must be a positive integer');
-          return;
-        }
+        const typeId = requirePositiveInt(req.params.typeId, 'typeId');
         res.json(await this.tradeActivityService.genxActivity(actorContext, typeId));
       },
     );
