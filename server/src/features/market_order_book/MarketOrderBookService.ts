@@ -1,9 +1,6 @@
 import { Service } from 'typedi';
-import { range } from 'lodash';
 import { Op, QueryTypes } from 'sequelize';
 import { chunk } from 'underscore';
-import { EsiError } from 'eve-esi';
-import type { EsiMarketOrder, EsiPage } from 'eve-esi';
 import EsiQueryService from '../../core/esi/EsiQueryService';
 import {
   JITA,
@@ -12,19 +9,21 @@ import {
   PERIMETER_MARKET_STRUCTURES,
   THE_FORGE,
 } from '../../const/IDs';
+import { requireSequelize } from '../../lib/db';
+import { DAY_MS } from '../../lib/time';
 import { MarketHistorySummary } from '../market_history/MarketHistorySummary';
 import {
   CANDIDATE_MIN_DAYS_TRADED,
   CANDIDATE_MIN_MEDIAN_DAILY_ISK,
   CANDIDATE_WINDOW_DAYS,
-} from '../market_history/MarketHistorySummaryService';
+} from '../market_history/candidates';
 import {
   OpenOrder,
   OrderBookEvent,
   OrderBookEventKind,
   diffOrderBook,
 } from './diffOrderBook';
-import { CloseEvidence, closeEvidence } from './closeEvidence';
+import { closeEvidence } from './closeEvidence';
 import {
   CANCELLED_SCORE,
   CLOSE_RULE_VERSION,
@@ -33,10 +32,34 @@ import {
   scoreClose,
 } from './closeScore';
 import {
+  DAILY_UPSERT_SQL,
+  DailyTradeRow,
   ROLLUP_OUTCOME_ADD,
   ROLLUP_OUTCOME_COLUMNS,
   ROLLUP_OUTCOME_SELECT,
-} from './TradeReconcileService';
+  dailyTradeRows,
+} from './tradeDailyRollup';
+import {
+  OrderBookSnapshot,
+  RegionOrderBookProgress,
+  genxConsistentOrderBook,
+} from './orderBookFetch';
+import {
+  CloseRecord,
+  OpenOrderRow,
+  QuoteRow,
+  TopRow,
+  asNumber,
+  bookEntryFromEsi,
+  closeRow,
+  eventRow,
+  openOrderFromRow,
+  openOrderRow,
+  quoteFromRow,
+  quoteRow,
+  topChangeRow,
+  topFromRow,
+} from './orderBookRows';
 import { genTypeVolumes } from './typeVolumes';
 import { MarketOrderClose, MarketOrderCloseStatus } from './MarketOrderClose';
 import { MarketOrderEvent } from './MarketOrderEvent';
@@ -46,9 +69,6 @@ import { BookQuote, bookQuotes, changedQuotes, quoteKey } from './bookQuotes';
 import { BookTop, TopChange, bookTops, topChanges, topKey } from './bookTops';
 import { MarketTopChange } from './MarketTopChange';
 import { MarketTradeDaily } from './MarketTradeDaily';
-
-/** How many region-book pages to request at once. */
-const REGION_ORDER_PAGE_CONCURRENCY = 8;
 
 /**
  * Player structures whose orders are not owned by the regional diff.
@@ -63,45 +83,11 @@ const TRADING_LADY = 1688205171;
 const WRITE_CHUNK = 1000;
 const READ_CHUNK = 50_000;
 
-const SNAPSHOT_ATTEMPTS = 3;
-/**
- * A pull that would cross ESI's refresh waits for it instead. The region book
- * (~420 pages) takes 30-60 s; a structure book of a few pages takes seconds.
- */
-const REFRESH_MARGIN_MAX_MS = 60_000;
-const REFRESH_MARGIN_BASE_MS = 5_000;
-const REFRESH_MARGIN_PER_PAGE_MS = 150;
-const REFRESH_SETTLE_MS = 2_000;
-const MAX_REFRESH_WAIT_MS = 5 * 60_000;
-/** ESI 5xx on a single page is usually a transient timeout. */
-const PAGE_ATTEMPTS = 3;
-const PAGE_RETRY_BASE_MS = 1_000;
-
 const EVENT_RETENTION_DAYS = 30;
 const CLOSE_RETENTION_DAYS = 365;
 const TOP_CHANGE_RETENTION_DAYS = 90;
 /** Per run and table. A run adds far fewer, so this keeps up. */
 const PRUNE_ROWS = 10_000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-// VALUES() rather than a row alias so the TiDB fallback accepts it too.
-// LEAST/GREATEST return NULL if either side is NULL, hence the COALESCE pairs.
-const DAILY_UPSERT_SQL = (rowCount: number): string =>
-  `INSERT INTO ${MarketTradeDaily.tableName} (day, type_id, is_buy, ` +
-  'traded_volume, traded_isk, min_price, max_price, fill_count, ' +
-  'closed_volume, closed_isk, closed_count) VALUES ' +
-  Array.from({ length: rowCount }, () => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ') +
-  ' ON DUPLICATE KEY UPDATE ' +
-  'traded_volume = traded_volume + VALUES(traded_volume), ' +
-  'traded_isk = traded_isk + VALUES(traded_isk), ' +
-  'min_price = LEAST(COALESCE(min_price, VALUES(min_price)), ' +
-  'COALESCE(VALUES(min_price), min_price)), ' +
-  'max_price = GREATEST(COALESCE(max_price, VALUES(max_price)), ' +
-  'COALESCE(VALUES(max_price), max_price)), ' +
-  'fill_count = fill_count + VALUES(fill_count), ' +
-  'closed_volume = closed_volume + VALUES(closed_volume), ' +
-  'closed_isk = closed_isk + VALUES(closed_isk), ' +
-  'closed_count = closed_count + VALUES(closed_count)';
 
 const EVENT_KINDS: readonly OrderBookEventKind[] = [
   'appeared',
@@ -112,28 +98,11 @@ const EVENT_KINDS: readonly OrderBookEventKind[] = [
   'ambiguous',
 ];
 
-export type RegionOrderBookProgress = {
-  completedPages: number;
-  totalPages: number;
-  orders: number;
-  elapsedMs: number;
-};
-
-type OrderBookSnapshot = {
-  orders: OpenOrder[];
-  lastModified: string | null;
-  mixedAttempts: number;
-  refreshWaitMs: number;
-  pageRetries: number;
-};
-
 type StoredBook = {
   orders: OpenOrder[];
   /** Newest observed_at per book, keyed by bookIdOf. */
   changedAt: Map<number, Date>;
 };
-
-type CloseRecord = { evidence: CloseEvidence; bookChangedAt: Date | null };
 
 type OrderBookChanges = {
   events: OrderBookEvent[];
@@ -197,7 +166,7 @@ export default class MarketOrderBookService {
     regionId: number,
     onProgress?: (progress: RegionOrderBookProgress) => void,
   ): Promise<OrderBookSnapshot> {
-    return await this.genxConsistentOrderBook(
+    return await genxConsistentOrderBook(
       `Region ${regionId} order book`,
       (page) => this.esiQueryService.genxRegionMarketOrders(regionId, { page }),
       // Not a bare map: the index would be passed as systemId.
@@ -214,7 +183,7 @@ export default class MarketOrderBookService {
     structureId: number,
     onProgress?: (progress: RegionOrderBookProgress) => void,
   ): Promise<OrderBookSnapshot> {
-    return await this.genxConsistentOrderBook(
+    return await genxConsistentOrderBook(
       `Structure ${structureId} order book`,
       (page) => this.esiQueryService.genxStructureMarketOrders(
         TRADING_LADY,
@@ -357,169 +326,6 @@ export default class MarketOrderBookService {
     };
   }
 
-  /**
-   * ESI can rebuild the book while its pages are being read, which makes orders
-   * that moved between pages look absent, or makes the last pages disappear.
-   * Such a pull is thrown away and repeated. A pull that would start just before
-   * a rebuild waits for it.
-   */
-  private async genxConsistentOrderBook(
-    description: string,
-    fetchPage: (page: number) => Promise<EsiPage<EsiMarketOrder>>,
-    toEntry: (order: EsiMarketOrder) => OpenOrder,
-    onProgress?: (progress: RegionOrderBookProgress) => void,
-  ): Promise<OrderBookSnapshot> {
-    let pageRetries = 0;
-    const fetchWithRetry = async (page: number): Promise<EsiPage<EsiMarketOrder>> => {
-      for (let attempt = 1; ; attempt += 1) {
-        try {
-          return await fetchPage(page);
-        } catch (error) {
-          if (!(error instanceof EsiError) || error.status < 500 || attempt >= PAGE_ATTEMPTS) {
-            throw error;
-          }
-          pageRetries += 1;
-          await sleep(PAGE_RETRY_BASE_MS * attempt);
-        }
-      }
-    };
-
-    const probe = await fetchWithRetry(1);
-    let refreshWaitMs = 0;
-    const margin = Math.min(
-      REFRESH_MARGIN_MAX_MS,
-      REFRESH_MARGIN_BASE_MS + probe.pages * REFRESH_MARGIN_PER_PAGE_MS,
-    );
-    if (probe.expiresInMs !== null && probe.expiresInMs < margin) {
-      refreshWaitMs = Math.min(
-        Math.max(0, probe.expiresInMs) + REFRESH_SETTLE_MS,
-        MAX_REFRESH_WAIT_MS,
-      );
-      await sleep(refreshWaitMs);
-    }
-
-    for (let attempt = 0; attempt < SNAPSHOT_ATTEMPTS; attempt += 1) {
-      const seen = new Set<string | null>();
-      let pageGone = false;
-      const orders = await this.genxPagedOrderBook(
-        description,
-        async (page) => {
-          try {
-            const result = await fetchWithRetry(page);
-            seen.add(result.lastModified);
-            return result;
-          } catch (error) {
-            if (page > 1 && error instanceof EsiError && error.status === 404) {
-              pageGone = true;
-              return { data: [], pages: 1, lastModified: null, expiresInMs: null };
-            }
-            throw error;
-          }
-        },
-        toEntry,
-        onProgress,
-      );
-      if (!pageGone && seen.size === 1) {
-        return {
-          orders,
-          lastModified: [...seen][0],
-          mixedAttempts: attempt,
-          refreshWaitMs,
-          pageRetries,
-        };
-      }
-    }
-    throw new Error(
-      `${description} mixed snapshots in all ${SNAPSHOT_ATTEMPTS} attempts`,
-    );
-  }
-
-  private async genxPagedOrderBook(
-    description: string,
-    fetchPage: (page: number) => Promise<EsiPage<EsiMarketOrder>>,
-    toEntry: (order: EsiMarketOrder) => OpenOrder,
-    onProgress?: (progress: RegionOrderBookProgress) => void,
-  ): Promise<OpenOrder[]> {
-    const startedAt = Date.now();
-    let first;
-    try {
-      first = await fetchPage(1);
-    } catch (error) {
-      throw new Error(
-        `${description} page 1 failed: ${pageErrorMessage(error)}`,
-      );
-    }
-
-    const totalPages = first.pages;
-    if (!Number.isInteger(totalPages) || totalPages < 1) {
-      throw new Error(`${description} page 1 returned no page count`);
-    }
-
-    const byPage: OpenOrder[][] = new Array(totalPages);
-    byPage[0] = first.data.map(toEntry);
-    let completedPages = 1;
-    let orderCount = first.data.length;
-    const report = (): void => {
-      onProgress?.({
-        completedPages,
-        totalPages,
-        orders: orderCount,
-        elapsedMs: Date.now() - startedAt,
-      });
-    };
-    report();
-
-    if (totalPages === 1) {
-      return byPage[0];
-    }
-
-    const pages = range(2, totalPages + 1);
-    let nextIndex = 0;
-    let failedPage: number | null = null;
-    let failure: unknown = null;
-
-    const worker = async (): Promise<void> => {
-      while (failure === null) {
-        const index = nextIndex;
-        nextIndex += 1;
-        if (index >= pages.length) {
-          return;
-        }
-        const page = pages[index];
-        try {
-          const result = await fetchPage(page);
-          if (failure !== null) {
-            return;
-          }
-          byPage[page - 1] = result.data.map(toEntry);
-          completedPages += 1;
-          orderCount += result.data.length;
-          report();
-        } catch (error) {
-          if (failure === null) {
-            failedPage = page;
-            failure = error;
-          }
-        }
-      }
-    };
-
-    await Promise.all(
-      Array.from(
-        { length: Math.min(REGION_ORDER_PAGE_CONCURRENCY, pages.length) },
-        () => worker(),
-      ),
-    );
-
-    if (failure !== null) {
-      throw new Error(
-        `${description} page ${failedPage} failed: ${pageErrorMessage(failure)}`,
-      );
-    }
-
-    return byPage.flat();
-  }
-
   /** The previous open book stored in esi_market_order_open. */
   private async genOpenOrders(regionId: number): Promise<StoredBook> {
     const orders: OpenOrder[] = [];
@@ -571,10 +377,7 @@ export default class MarketOrderBookService {
   /** The newest written quote for each side of these types, keyed by quoteKey. */
   private async genLastQuotes(typeIds: readonly number[]): Promise<Map<string, BookQuote>> {
     const lastByKey = new Map<string, BookQuote>();
-    const sequelize = MarketQuote.sequelize;
-    if (sequelize === undefined) {
-      throw new Error('Market quote model is not initialized');
-    }
+    const sequelize = requireSequelize(MarketQuote);
     const table = MarketQuote.tableName;
     for (const ids of chunk([...typeIds], WRITE_CHUNK)) {
       const rows = await sequelize.query<QuoteRow>(
@@ -596,10 +399,7 @@ export default class MarketOrderBookService {
   /** The newest written top for each side of these types at each station, keyed by topKey. */
   private async genLastTops(typeIds: readonly number[]): Promise<Map<string, BookTop>> {
     const lastByKey = new Map<string, BookTop>();
-    const sequelize = MarketTopChange.sequelize;
-    if (sequelize === undefined) {
-      throw new Error('Market top change model is not initialized');
-    }
+    const sequelize = requireSequelize(MarketTopChange);
     const table = MarketTopChange.tableName;
     for (const ids of chunk([...typeIds], WRITE_CHUNK)) {
       const rows = await sequelize.query<TopRow>(
@@ -654,10 +454,7 @@ export default class MarketOrderBookService {
       quotes,
       topChanges: tops,
     } = changes;
-    const sequelize = MarketOrderOpen.sequelize;
-    if (sequelize === undefined) {
-      throw new Error('Market order models are not initialized');
-    }
+    const sequelize = requireSequelize(MarketOrderOpen);
 
     const day = observedAt.toISOString().slice(0, 10);
     const insertedRows = inserted.map((order) => openOrderRow(regionId, observedAt, order));
@@ -782,246 +579,6 @@ function eventOrderIds(
   return events.filter((item) => item.kind === kind).map((item) => item.orderId);
 }
 
-function eventRow(observedAt: Date, item: OrderBookEvent) {
-  return {
-    observed_at: observedAt,
-    kind: item.kind,
-    order_id: item.orderId,
-    type_id: item.typeId,
-    location_id: item.locationId,
-    is_buy: item.isBuy,
-    price: item.price,
-    previous_price: item.previousPrice,
-    volume_remain: item.volumeRemain,
-    previous_volume_remain: item.previousVolumeRemain,
-    volume_delta: item.volumeDelta,
-  };
-}
-
-function closeRow(firstMissedAt: Date, { evidence, bookChangedAt }: CloseRecord) {
-  const { order, survivor, relist } = evidence;
-  return {
-    order_id: order.orderId,
-    first_missed_at: firstMissedAt,
-    status: 'pending',
-    book_changed_at: bookChangedAt,
-    type_id: order.typeId,
-    location_id: order.locationId,
-    is_buy: order.isBuy,
-    price: order.price,
-    volume_remain: order.volumeRemain,
-    volume_total: order.volumeTotal,
-    min_volume: order.minVolume,
-    range: order.range,
-    issued: new Date(order.issued),
-    duration: order.duration,
-    better_orders_before: evidence.betterOrdersBefore,
-    better_volume_before: evidence.betterVolumeBefore,
-    best_price_after: evidence.bestPriceAfter,
-    best_opposite_price_after: evidence.bestOppositePriceAfter,
-    survivor_order_id: survivor?.orderId ?? null,
-    survivor_price: survivor?.price ?? null,
-    relist_order_id: relist?.orderId ?? null,
-    relist_price: relist?.price ?? null,
-    relist_volume: relist?.volumeTotal ?? null,
-    poll_traded_volume: evidence.pollTradedVolume,
-    nearest_traded_price: evidence.nearestTradedPrice,
-    poll_missed_count: evidence.pollMissedCount,
-  };
-}
-
-function quoteRow(observedAt: Date, quote: BookQuote) {
-  return {
-    type_id: quote.typeId,
-    location_id: quote.locationId,
-    is_buy: quote.isBuy,
-    observed_at: observedAt,
-    best_price: quote.bestPrice,
-    order_count: quote.orderCount,
-    depth_1pct: quote.depth1Pct,
-    depth_5pct: quote.depth5Pct,
-  };
-}
-
-type QuoteRow = {
-  type_id: number;
-  location_id: number | string;
-  is_buy: boolean | number;
-  best_price: number | null;
-  order_count: number;
-  depth_1pct: number | string;
-  depth_5pct: number | string;
-};
-
-function quoteFromRow(row: QuoteRow): BookQuote {
-  return {
-    typeId: row.type_id,
-    locationId: asNumber(row.location_id),
-    isBuy: Boolean(row.is_buy),
-    bestPrice: row.best_price === null ? null : Number(row.best_price),
-    orderCount: row.order_count,
-    depth1Pct: asNumber(row.depth_1pct),
-    depth5Pct: asNumber(row.depth_5pct),
-  };
-}
-
-function topChangeRow(observedAt: Date, top: TopChange) {
-  return {
-    type_id: top.typeId,
-    location_id: top.locationId,
-    is_buy: top.isBuy,
-    observed_at: observedAt,
-    order_id: top.orderId,
-    price: top.price,
-    cause: top.cause,
-  };
-}
-
-type TopRow = {
-  type_id: number;
-  location_id: number | string;
-  is_buy: boolean | number;
-  order_id: number | string | null;
-  price: number | null;
-};
-
-function topFromRow(row: TopRow): BookTop {
-  return {
-    typeId: row.type_id,
-    locationId: asNumber(row.location_id),
-    isBuy: Boolean(row.is_buy),
-    orderId: row.order_id === null ? null : asNumber(row.order_id),
-    price: row.price === null ? null : Number(row.price),
-  };
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function pageErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return String(error);
-}
-
-type OpenOrderRow = {
-  order_id: number | string;
-  type_id: number;
-  location_id: number | string;
-  system_id: number;
-  is_buy: boolean | number;
-  price: number;
-  volume_remain: number | string;
-  volume_total: number | string;
-  min_volume: number | string;
-  range: string;
-  issued: Date | string;
-  duration: number;
-  missing: boolean | number | null;
-  observed_at: Date | string;
-};
-
-function bookEntryFromEsi(
-  order: EsiMarketOrder,
-  systemId: number | undefined = order.system_id,
-): OpenOrder {
-  if (
-    systemId === undefined
-    || order.min_volume === undefined
-    || order.is_buy_order === undefined
-  ) {
-    const missing = [
-      systemId === undefined ? 'system_id' : '',
-      order.min_volume === undefined ? 'min_volume' : '',
-      order.is_buy_order === undefined ? 'is_buy_order' : '',
-    ].filter((field) => field !== '').join(', ');
-    throw new Error(`Order ${order.order_id} is missing ${missing}`);
-  }
-  return {
-    orderId: order.order_id,
-    typeId: order.type_id,
-    locationId: order.location_id,
-    systemId,
-    isBuy: order.is_buy_order,
-    price: order.price,
-    volumeRemain: order.volume_remain,
-    volumeTotal: order.volume_total,
-    minVolume: order.min_volume,
-    range: internRange(order.range),
-    issued: issuedMs(order.issued),
-    duration: order.duration,
-    missing: false,
-  };
-}
-
-function openOrderRow(regionId: number, observedAt: Date, order: OpenOrder) {
-  return {
-    order_id: order.orderId,
-    region_id: regionId,
-    type_id: order.typeId,
-    location_id: order.locationId,
-    system_id: order.systemId,
-    is_buy: order.isBuy,
-    price: order.price,
-    volume_remain: order.volumeRemain,
-    volume_total: order.volumeTotal,
-    min_volume: order.minVolume,
-    range: order.range,
-    issued: new Date(order.issued),
-    duration: order.duration,
-    missing: order.missing,
-    observed_at: observedAt,
-  };
-}
-
-function openOrderFromRow(row: OpenOrderRow): OpenOrder {
-  return {
-    orderId: asNumber(row.order_id),
-    typeId: row.type_id,
-    locationId: asNumber(row.location_id),
-    systemId: row.system_id,
-    isBuy: Boolean(row.is_buy),
-    price: row.price,
-    volumeRemain: asNumber(row.volume_remain),
-    volumeTotal: asNumber(row.volume_total),
-    minVolume: asNumber(row.min_volume),
-    range: internRange(row.range),
-    issued: issuedMs(row.issued),
-    duration: row.duration,
-    missing: Boolean(row.missing),
-  };
-}
-
-function asNumber(value: number | string): number {
-  const parsed = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(parsed)) {
-    throw new Error(`Expected a number, received ${String(value)}`);
-  }
-  return parsed;
-}
-
-function issuedMs(value: Date | string): number {
-  const parsed = value instanceof Date ? value.getTime() : Date.parse(value);
-  if (Number.isNaN(parsed)) {
-    throw new Error(`Bad issued time: ${String(value)}`);
-  }
-  return parsed;
-}
-
-const RANGES = new Map<string, string>();
-
-/** Every parsed order gets its own copy of a range string; a book has only a few values. */
-function internRange(range: string): string {
-  const known = RANGES.get(range);
-  if (known !== undefined) {
-    return known;
-  }
-  RANGES.set(range, range);
-  return range;
-}
-
 function structureFetch(
   locationId: number,
   fetchedOrders: number,
@@ -1065,57 +622,4 @@ function bookIdOf(order: OpenOrder): number {
 
 function isJitaStationOrder(order: OpenOrder): boolean {
   return order.systemId === JITA && !STRUCTURE_LOCATION_IDS.has(order.locationId);
-}
-
-type DailyTradeRow = {
-  typeId: number;
-  isBuy: boolean;
-  tradedVolume: number;
-  tradedIsk: number;
-  minPrice: number | null;
-  maxPrice: number | null;
-  fillCount: number;
-  closedVolume: number;
-  closedIsk: number;
-  closedCount: number;
-};
-
-/** Leftover volume on expired orders is not counted anywhere. */
-function dailyTradeRows(events: readonly OrderBookEvent[]): DailyTradeRow[] {
-  const byKey = new Map<string, DailyTradeRow>();
-  for (const item of events) {
-    if (item.kind !== 'traded' && item.kind !== 'ambiguous') {
-      continue;
-    }
-    const key = `${item.typeId}:${item.isBuy ? 1 : 0}`;
-    let row = byKey.get(key);
-    if (row === undefined) {
-      row = {
-        typeId: item.typeId,
-        isBuy: item.isBuy,
-        tradedVolume: 0,
-        tradedIsk: 0,
-        minPrice: null,
-        maxPrice: null,
-        fillCount: 0,
-        closedVolume: 0,
-        closedIsk: 0,
-        closedCount: 0,
-      };
-      byKey.set(key, row);
-    }
-    if (item.kind === 'traded') {
-      const volume = item.volumeDelta ?? 0;
-      row.tradedVolume += volume;
-      row.tradedIsk += volume * item.price;
-      row.minPrice = row.minPrice === null ? item.price : Math.min(row.minPrice, item.price);
-      row.maxPrice = row.maxPrice === null ? item.price : Math.max(row.maxPrice, item.price);
-      row.fillCount += 1;
-    } else {
-      row.closedVolume += item.volumeRemain;
-      row.closedIsk += item.volumeRemain * item.price;
-      row.closedCount += 1;
-    }
-  }
-  return [...byKey.values()];
 }

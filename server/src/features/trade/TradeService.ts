@@ -7,11 +7,12 @@ import TradeSettingsService from '../trade_settings/TradeSettingsService';
 import LocationNameService from '../../core/query/LocationNameService';
 import FeeResolverService from '../fees/FeeResolverService';
 import { genStoredBook, genStoredScanBook } from '../market_order_book/storedBook';
-import MarketHistorySummaryService, {
+import MarketHistorySummaryService from '../market_history/MarketHistorySummaryService';
+import {
   CANDIDATE_MIN_DAYS_TRADED,
   CANDIDATE_MIN_MEDIAN_DAILY_ISK,
   CANDIDATE_WINDOW_DAYS,
-} from '../market_history/MarketHistorySummaryService';
+} from '../market_history/candidates';
 import { THE_FORGE } from '../../const/IDs';
 import { tradeScanItems } from './tradeScan';
 import TradeCompetitionService from './TradeCompetitionService';

@@ -1,6 +1,5 @@
 import { ActivityKind, TradeActivityDayRes } from '@internal/shared';
-
-const DAY_MS = 86_400_000;
+import { DAY_MS } from '../../lib/time';
 
 export type ActivityDayRow = {
   day: string;

@@ -20,11 +20,12 @@ import { MarketHistoryIngestProgress } from '../features/market_history/MarketHi
 import MarketHistorySyncService from '../features/market_history/MarketHistorySyncService';
 import { writeProgress } from '../lib/progress';
 import { genxRunJob } from '../core/job/runJob';
-import MarketHistorySummaryService, {
+import MarketHistorySummaryService from '../features/market_history/MarketHistorySummaryService';
+import {
   CANDIDATE_MIN_DAYS_TRADED,
   CANDIDATE_MIN_MEDIAN_DAILY_ISK,
   CANDIDATE_WINDOW_DAYS,
-} from '../features/market_history/MarketHistorySummaryService';
+} from '../features/market_history/candidates';
 
 /** ESI occasionally revises recent days; older rows are already stored. */
 const WRITE_DAYS = 30;

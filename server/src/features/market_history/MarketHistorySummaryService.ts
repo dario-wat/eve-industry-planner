@@ -10,6 +10,7 @@ import {
 } from '@internal/shared';
 import { THE_FORGE } from '../../const/IDs';
 import EveSdeData from '../../core/sde/EveSdeData';
+import { requireSequelize } from '../../lib/db';
 import { MarketHistoryDaily } from './MarketHistoryDaily';
 import { MarketHistorySummary } from './MarketHistorySummary';
 import {
@@ -20,10 +21,6 @@ import {
 
 // How many types to load and rewrite at once, so one query does not pull every daily row.
 const TYPE_CHUNK = 100;
-
-export const CANDIDATE_WINDOW_DAYS = 30;
-export const CANDIDATE_MIN_DAYS_TRADED = 27;
-export const CANDIDATE_MIN_MEDIAN_DAILY_ISK = 1_000_000_000;
 
 type MarketHistorySummaryRefreshResult = {
   rowsWritten: number;
@@ -202,10 +199,7 @@ export default class MarketHistorySummaryService {
       spanStart,
     }));
 
-    const sequelize = MarketHistorySummary.sequelize;
-    if (sequelize === undefined) {
-      throw new Error('Market history summary model is not initialized');
-    }
+    const sequelize = requireSequelize(MarketHistorySummary);
 
     await sequelize.transaction(async (transaction) => {
       await MarketHistorySummary.destroy({

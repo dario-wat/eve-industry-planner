@@ -1,7 +1,6 @@
 import { CompetitionSideRes, TopCause, TopTenureRes } from '@internal/shared';
+import { DAY_MS, HOUR_MS } from '../../lib/time';
 
-const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
 /** Markets are shut for about half an hour of every day. */
 const UP_SHARE = 23.5 / 24;
 /** Hourly samples a drift needs before it means anything. */

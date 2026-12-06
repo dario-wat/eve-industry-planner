@@ -17,6 +17,11 @@ import {
 import { MarketOrderClose } from './MarketOrderClose';
 import { MarketTradeDaily } from './MarketTradeDaily';
 import { genTypeVolumes } from './typeVolumes';
+import {
+  ROLLUP_OUTCOME_COLUMNS,
+  ROLLUP_OUTCOME_REPLACE,
+  ROLLUP_OUTCOME_SELECT,
+} from './tradeDailyRollup';
 
 const WRITE_CHUNK = 1000;
 /** A close resolves one poll after its first miss; failed polls can stretch that. */
@@ -244,29 +249,6 @@ export default class TradeReconcileService {
     );
   }
 }
-
-/** Shared with the poll, which adds each resolved batch as it lands. */
-export const ROLLUP_OUTCOME_COLUMNS =
-  'filled_volume, filled_isk, filled_count, cancelled_volume, cancelled_count';
-
-export const ROLLUP_OUTCOME_SELECT =
-  "SUM(IF(outcome = 'filled', volume_remain, 0)), " +
-  "SUM(IF(outcome = 'filled', volume_remain * price, 0)), " +
-  "SUM(outcome = 'filled'), " +
-  "SUM(IF(outcome = 'cancelled', volume_remain, 0)), " +
-  "SUM(outcome = 'cancelled')";
-
-const ROLLUP_OUTCOME_REPLACE =
-  'filled_volume = VALUES(filled_volume), filled_isk = VALUES(filled_isk), ' +
-  'filled_count = VALUES(filled_count), cancelled_volume = VALUES(cancelled_volume), ' +
-  'cancelled_count = VALUES(cancelled_count)';
-
-export const ROLLUP_OUTCOME_ADD =
-  'filled_volume = filled_volume + VALUES(filled_volume), ' +
-  'filled_isk = filled_isk + VALUES(filled_isk), ' +
-  'filled_count = filled_count + VALUES(filled_count), ' +
-  'cancelled_volume = cancelled_volume + VALUES(cancelled_volume), ' +
-  'cancelled_count = cancelled_count + VALUES(cancelled_count)';
 
 function dayBounds(day: string): { start: Date; end: Date } {
   return {

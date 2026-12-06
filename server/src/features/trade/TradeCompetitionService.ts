@@ -9,6 +9,7 @@ import {
   TradeCompetitionSideRes,
 } from '@internal/shared';
 import { MarketTopChange } from '../market_order_book/MarketTopChange';
+import { DAY_MS } from '../../lib/time';
 import {
   TopRecord,
   sideCompetition,
@@ -19,7 +20,6 @@ import {
 export const COMPETITION_WINDOW_DAYS = 7;
 const HEATMAP_DAYS = 28;
 const RECENT_CHANGES = 50;
-const DAY_MS = 86_400_000;
 /** Week-long stats barely move between polls. */
 const STATION_CACHE_MS = 10 * 60_000;
 

@@ -12,9 +12,8 @@ import 'dotenv/config';
 import Container from 'typedi';
 import { Sequelize } from 'sequelize';
 import { initDatabase } from '../loaders/initDatabase';
-import MarketOrderBookService, {
-  RegionOrderBookProgress,
-} from '../features/market_order_book/MarketOrderBookService';
+import MarketOrderBookService from '../features/market_order_book/MarketOrderBookService';
+import { RegionOrderBookProgress } from '../features/market_order_book/orderBookFetch';
 import { genxRunJob, JobFailure } from '../core/job/runJob';
 import { writeProgress } from '../lib/progress';
 
