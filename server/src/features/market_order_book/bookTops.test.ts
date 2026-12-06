@@ -101,6 +101,6 @@ test('only changed tops are returned', () => {
   const same = top();
   const moved = top({ typeId: 35 });
   const last = new Map([same, moved].map((t) => [topKey(t), t]));
-  const changes = topChanges([same, { ...moved, orderId: 9, price: 90 }], last);
-  assert.deepEqual(changes, [{ ...moved, orderId: 9, price: 90, cause: 'beaten' }]);
+  const changes = topChanges([same, { ...moved, orderId: 9, price: 90 }], last, new Set([9]));
+  assert.deepEqual(changes, [{ ...moved, orderId: 9, price: 90, cause: 'beaten', newOrder: true }]);
 });

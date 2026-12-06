@@ -230,8 +230,13 @@ export type CompetitionSideRes = {
   undercuts: number;
   /** coveredHours / undercuts; null when nobody undercut. */
   hoursPerUndercut: number | null;
-  /** Different orders that undercut. A trader replacing orders counts more than once. */
-  competitors: number;
+  /**
+   * Different orders that undercut by changing their price, as opposed to new listings: roughly
+   * the traders working the item.
+   */
+  repricers: number;
+  /** Share of undercuts made by a newly listed order; null when none are known either way. */
+  newListingShare: number | null;
   /** Median undercut, as a share of the price it beat. */
   medianUndercut: number | null;
   /**

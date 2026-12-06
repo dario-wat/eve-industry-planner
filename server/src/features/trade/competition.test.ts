@@ -18,31 +18,41 @@ function rec(
   orderId: number | null,
   price: number | null,
   cause: TopCause,
+  newOrder: boolean | null = null,
 ): TopRecord {
-  return { observedAt: T0 + hours * HOUR, orderId, price, cause };
+  return { observedAt: T0 + hours * HOUR, orderId, price, cause, newOrder };
 }
 
 test('no records, no stats', () => {
   assert.equal(sideCompetition([], false, T0, T0 + 48 * HOUR), null);
 });
 
-test('undercuts, competitors and step inside the window only', () => {
+test('undercuts, repricers and step inside the window only', () => {
   const records = [
     rec(-5, 1, 100, 'start'),
-    rec(-1, 2, 99, 'beaten'),
-    rec(2, 3, 98, 'beaten'),
-    rec(4, 2, 97, 'beaten'),
+    rec(-1, 2, 99, 'beaten', false),
+    rec(2, 3, 98, 'beaten', true),
+    rec(4, 2, 97, 'beaten', false),
     rec(6, 2, 96, 'repriced'),
     rec(8, 4, 97, 'left'),
-    rec(10, 3, 95.03, 'beaten'),
+    rec(10, 3, 95.03, 'beaten', false),
   ];
   const stats = sideCompetition(records, false, T0, T0 + 24 * HOUR)!;
   assert.equal(stats.undercuts, 3);
-  assert.equal(stats.competitors, 2);
+  assert.equal(stats.repricers, 2);
+  assert.ok(Math.abs(stats.newListingShare! - 1 / 3) < 1e-9);
   assert.ok(Math.abs(stats.coveredHours - 23.5) < 1e-9);
   assert.ok(Math.abs(stats.hoursPerUndercut! - 23.5 / 3) < 1e-9);
   // Steps 1/99, 1/98, 1.97/97: the middle one.
   assert.ok(Math.abs(stats.medianUndercut! - 1 / 98) < 1e-9);
+});
+
+test('undercuts without a recorded origin count toward neither', () => {
+  const records = [rec(0, 1, 100, 'start'), rec(2, 2, 99, 'beaten'), rec(4, 3, 98, 'beaten', true)];
+  const stats = sideCompetition(records, false, T0, T0 + 24 * HOUR)!;
+  assert.equal(stats.undercuts, 2);
+  assert.equal(stats.repricers, 0);
+  assert.equal(stats.newListingShare, 1);
 });
 
 test('coverage starts at the first record when it is inside the window', () => {

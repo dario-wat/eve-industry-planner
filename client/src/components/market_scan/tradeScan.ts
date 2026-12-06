@@ -197,8 +197,6 @@ export function depthTier(row: TradeRow): TradeTier {
   return days <= DEPTH_DAYS_GOOD ? 'good' : days > DEPTH_DAYS_BAD ? 'bad' : 'middle';
 }
 
-export const UNDERCUT_HOURS_GOOD = 12;
-export const UNDERCUT_HOURS_BAD = 1;
 export const DRIFT_OF_PROFIT_GOOD = 0.25;
 export const DRIFT_OF_PROFIT_BAD = 0.75;
 
@@ -209,14 +207,6 @@ export function undercutHours(row: TradeRow): number | null {
     return null;
   }
   return Math.min(...sides.map((side) => side!.hoursPerUndercut ?? Infinity));
-}
-
-export function undercutTier(row: TradeRow): TradeTier | null {
-  const hours = undercutHours(row);
-  if (hours === null) {
-    return null;
-  }
-  return hours >= UNDERCUT_HOURS_GOOD ? 'good' : hours < UNDERCUT_HOURS_BAD ? 'bad' : 'middle';
 }
 
 export function driftTier(row: TradeRow): TradeTier | null {

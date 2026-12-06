@@ -98,6 +98,7 @@ export function topChangeRow(observedAt: Date, top: TopChange) {
     order_id: top.orderId,
     price: top.price,
     cause: top.cause,
+    new_order: top.newOrder,
   };
 }
 

@@ -12,6 +12,8 @@ export type TopRecord = {
   orderId: number | null;
   price: number | null;
   cause: TopCause;
+  /** The order was listed since the poll before; null when not recorded. */
+  newOrder: boolean | null;
 };
 
 /**
@@ -31,16 +33,23 @@ export function sideCompetition(
   const coveredHours = Math.max(0, (now - coveredFrom) / HOUR_MS) * UP_SHARE;
 
   let undercuts = 0;
+  let newListings = 0;
+  let knownOrigin = 0;
   const steps: number[] = [];
-  const competitors = new Set<number>();
+  const repricers = new Set<number>();
   for (let i = 0; i < records.length; i++) {
     const record = records[i];
     if (record.observedAt < windowStart || record.cause !== 'beaten') {
       continue;
     }
     undercuts += 1;
-    if (record.orderId !== null) {
-      competitors.add(record.orderId);
+    if (record.newOrder !== null) {
+      knownOrigin += 1;
+      if (record.newOrder) {
+        newListings += 1;
+      } else if (record.orderId !== null) {
+        repricers.add(record.orderId);
+      }
     }
     const beatPrice = i > 0 ? records[i - 1].price : null;
     if (beatPrice !== null && beatPrice > 0 && record.price !== null) {
@@ -52,7 +61,8 @@ export function sideCompetition(
     coveredHours,
     undercuts,
     hoursPerUndercut: undercuts > 0 ? coveredHours / undercuts : null,
-    competitors: competitors.size,
+    repricers: repricers.size,
+    newListingShare: knownOrigin > 0 ? newListings / knownOrigin : null,
     medianUndercut: median(steps),
     driftPerDay: driftPerDay(records, isBuy, coveredFrom, now),
   };

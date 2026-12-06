@@ -20,7 +20,11 @@ export type BookTop = {
  */
 export type TopChangeCause = 'start' | 'beaten' | 'repriced' | 'left';
 
-export type TopChange = BookTop & { cause: TopChangeCause };
+export type TopChange = BookTop & {
+  cause: TopChangeCause;
+  /** The order on top was listed since the last poll. */
+  newOrder: boolean;
+};
 
 export function topKey(top: Pick<BookTop, 'typeId' | 'locationId' | 'isBuy'>): string {
   return `${top.typeId}:${top.locationId}:${top.isBuy ? 1 : 0}`;
@@ -97,12 +101,14 @@ function ahead(order: TopOrder, other: TopOrder): boolean {
 export function topChanges(
   tops: readonly BookTop[],
   lastByKey: ReadonlyMap<string, BookTop>,
+  newOrderIds: ReadonlySet<number>,
 ): TopChange[] {
   const changes: TopChange[] = [];
   for (const top of tops) {
     const cause = topChangeCause(lastByKey.get(topKey(top)), top);
     if (cause !== null) {
-      changes.push({ ...top, cause });
+      const newOrder = top.orderId !== null && newOrderIds.has(top.orderId);
+      changes.push({ ...top, cause, newOrder });
     }
   }
   return changes;

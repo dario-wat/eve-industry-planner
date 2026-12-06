@@ -292,6 +292,7 @@ export default class MarketOrderBookService {
     const tops = topChanges(
       bookTops(topBook, new Set(quoteTypeIds), TRADING_STATIONS),
       await this.genLastTops(quoteTypeIds),
+      new Set(inserted.map((order) => order.orderId)),
     );
     await this.genApplyChanges(
       regionId,

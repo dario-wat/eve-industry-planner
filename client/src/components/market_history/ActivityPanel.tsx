@@ -250,10 +250,13 @@ function CompetitionStats(props: { stats: CompetitionSideRes; windowDays: number
           detail={stats.driftPerDay === null ? 'needs over a day of record' : undefined}
         />
         <Stat
-          label="Rivals"
-          help={'Different orders that undercut. A trader who replaces orders counts more than '
-            + 'once, and your own orders count too.'}
-          value={formatNumber(stats.competitors)}
+          label="Repricers"
+          help={'Orders that undercut by changing their price: roughly the traders who will '
+            + 'undercut you again after you relist. Your own orders count too.'}
+          value={formatNumber(stats.repricers)}
+          detail={stats.newListingShare === null
+            ? undefined
+            : `${formatShare(stats.newListingShare)} of undercuts were new listings`}
         />
         <Stat
           label="Typical undercut"

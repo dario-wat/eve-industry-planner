@@ -15,6 +15,8 @@ export class MarketTopChange extends Model {
   declare price: number | null;
   /** See TopChangeCause. */
   declare cause: string;
+  /** The order on top was listed since the last poll. Null on rows from before 6 Dec 2026. */
+  declare new_order: boolean | null;
 }
 
 export const marketTopChangeModelDefine = (sequelize: Sequelize) =>
@@ -39,6 +41,7 @@ export const marketTopChangeModelDefine = (sequelize: Sequelize) =>
       order_id: DataTypes.BIGINT,
       price: DataTypes.DOUBLE,
       cause: DataTypes.STRING(8),
+      new_order: DataTypes.BOOLEAN,
     },
     {
       sequelize,

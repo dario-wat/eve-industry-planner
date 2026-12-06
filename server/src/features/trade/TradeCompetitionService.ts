@@ -32,6 +32,7 @@ type TopChangeRow = {
   order_id: number | string | null;
   price: number | null;
   cause: TopCause;
+  new_order: number | boolean | null;
 };
 
 @Service()
@@ -112,7 +113,7 @@ export default class TradeCompetitionService {
     }
     const sequelize = MarketTopChange.sequelize!;
     const table = MarketTopChange.tableName;
-    const columns = 't.type_id, t.is_buy, t.observed_at, t.order_id, t.price, t.cause';
+    const columns = 't.type_id, t.is_buy, t.observed_at, t.order_id, t.price, t.cause, t.new_order';
     const rows = await sequelize.query<TopChangeRow>(
       `SELECT ${columns} FROM ${table} t ` +
       'WHERE t.location_id = :locationId AND t.type_id IN (:typeIds) AND t.observed_at >= :since ' +
@@ -138,6 +139,7 @@ export default class TradeCompetitionService {
         orderId: row.order_id === null ? null : Number(row.order_id),
         price: row.price,
         cause: row.cause,
+        newOrder: row.new_order === null ? null : Boolean(Number(row.new_order)),
       });
     }
     for (const sides of byType.values()) {

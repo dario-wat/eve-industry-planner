@@ -23,15 +23,12 @@ import {
   RELISTS_GOOD,
   TradeRow,
   TradeTier,
-  UNDERCUT_HOURS_BAD,
-  UNDERCUT_HOURS_GOOD,
   depthDays,
   depthTier,
   driftTier,
   ordersTier,
   relistsTier,
   undercutHours,
-  undercutTier,
 } from './tradeScan';
 
 /** The book spread counts as out of line when it is this many times the usual spread. */
@@ -154,15 +151,10 @@ const baseColumns: GridColDef<TradeRow>[] = [
         + `where under ${MIN_COVERED_HOURS} hours are recorded.`,
       buy: 'Undercuts among buy orders a seller at the sell station can fill.',
       sell: 'Undercuts among sell orders at the sell station.',
-      good: `Every ${UNDERCUT_HOURS_GOOD}h or less often. The top stays yours for a good part of `
-        + 'a day.',
-      middle: `Between every ${UNDERCUT_HOURS_BAD}h and ${UNDERCUT_HOURS_GOOD}h. Expect to be `
-        + 'behind when you come back; Drift/day says how far.',
-      bad: `More often than every ${UNDERCUT_HOURS_BAD}h. A repricing war.`,
-      footer: 'The icon and the sort go by the side undercut more often.',
+      footer: 'Undercut more than once a day, you are off the top when you come back to relist '
+        + 'once a day; Drift/day says how far behind. Sorted by the side undercut more often.',
     },
     sortValue: (row) => undercutHours(row) ?? -1,
-    tier: undercutTier,
     buy: (row) => undercutPart(row.buyCompetition),
     sell: (row) => undercutPart(row.sellCompetition),
   }),
@@ -194,23 +186,24 @@ const baseColumns: GridColDef<TradeRow>[] = [
     sell: (row) => driftPart(row.sellCompetition),
   }),
   pairColumn({
-    field: 'rivals',
-    headerName: 'Rivals',
+    field: 'repricers',
+    headerName: 'Repricers',
     width: 92,
     help: {
-      summary: `Different orders that undercut in the last ${COMPETITION_DAYS} days. A trader who `
-        + 'replaces orders instead of repricing counts more than once, and your own orders count '
-        + 'too, so this is an upper bound on traders.',
-      buy: 'Buy orders that undercut.',
-      sell: 'Sell orders that undercut.',
+      summary: `Orders that undercut by changing their price in the last ${COMPETITION_DAYS} days: `
+        + 'roughly the traders who will undercut you again after you relist. Your own orders count '
+        + 'too. Hover a value for the share of undercuts that were new listings instead, which '
+        + 'are often one-off sellers.',
+      buy: 'Buy orders that undercut by repricing.',
+      sell: 'Sell orders that undercut by repricing.',
       footer: 'Sorted by the side with more.',
     },
     sortValue: (row) => Math.max(
-      row.buyCompetition?.competitors ?? 0,
-      row.sellCompetition?.competitors ?? 0,
+      row.buyCompetition?.repricers ?? 0,
+      row.sellCompetition?.repricers ?? 0,
     ),
-    buy: (row) => rivalsPart(row.buyCompetition),
-    sell: (row) => rivalsPart(row.sellCompetition),
+    buy: (row) => repricersPart(row.buyCompetition),
+    sell: (row) => repricersPart(row.sellCompetition),
   }),
   numberColumn('medianUnits', 'Volume/day', formatUnits, 'Median units traded per day in The '
     + 'Forge in the window picked above: the whole market, not your share.', 64),
@@ -262,10 +255,17 @@ function driftPart(stats: CompetitionSideRes | null): PairPart {
   return { text: formatSignedPercent(stats.driftPerDay), note: coverageNote(stats) };
 }
 
-function rivalsPart(stats: CompetitionSideRes | null): PairPart {
-  return stats === null
-    ? { text: '—' }
-    : { text: formatNumber(stats.competitors), note: coverageNote(stats) };
+function repricersPart(stats: CompetitionSideRes | null): PairPart {
+  if (stats === null) {
+    return { text: '—' };
+  }
+  return {
+    text: formatNumber(stats.repricers),
+    note: coverageNote(stats),
+    hint: stats.newListingShare === null
+      ? undefined
+      : `${formatShare(stats.newListingShare)} of undercuts were new listings`,
+  };
 }
 
 const MAX_SHOWN_RELISTS = 99;
@@ -307,14 +307,16 @@ function numberColumn(
   };
 }
 
-type PairPart = { text: string; bad?: boolean; note?: string };
+/** `note` is a caveat and underlines the value; `hint` only shows on hover. */
+type PairPart = { text: string; bad?: boolean; note?: string; hint?: string };
 
 function SidePart({ side, part }: { side: BookSide; part: PairPart }) {
   const theme = useTheme();
+  const title = [part.note, part.hint].filter((text) => text !== undefined).join('. ');
   return (
     <Box
       component="span"
-      title={part.note}
+      title={title === '' ? undefined : title}
       sx={{
         color: part.bad ? 'error.main' : sideColor(theme, side),
         textDecoration: part.note !== undefined ? 'underline dotted' : undefined,
