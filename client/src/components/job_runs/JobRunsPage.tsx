@@ -24,7 +24,7 @@ const STATUS_COLOR: Record<JobRunStatusRes, string> = {
   running: 'info.main',
 };
 
-export default function JobsPage() {
+export default function JobRunsPage() {
   const [{ data }] = useAxios<JobsRes>('/jobs');
   const [selectedJobName, setSelectedJobName] = useState<string | null>(null);
   const [openRun, setOpenRun] = useState<JobRunRes | null>(null);

@@ -30,12 +30,12 @@ import {
   SideChip,
   profitColor,
   sideColor,
-} from 'components/market_history/tradeVisuals';
+} from 'components/trade/tradeVisuals';
 import { RichHelp, RichTooltip, TierIcon } from 'components/util/RichTooltip';
 import {
   MIN_COVERED_HOURS,
   formatHours,
-} from 'components/market_history/competition';
+} from 'components/trade/competition';
 import { ScanRow, parseFloor, parseIskMillions, parsePercent } from './marketHistoryScan';
 import { ItemCell } from './scanCells';
 import {

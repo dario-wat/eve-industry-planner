@@ -8,7 +8,7 @@ import { DataGrid, GridColDef, GridRenderCellParams } from '@mui/x-data-grid';
 import { NetWorthHistoryRes } from '@internal/shared';
 import { formatIsk, formatNumber, formatPercentPoints } from 'common/format';
 import EChart from 'components/util/EChart';
-import CharacterSummaryStrip from 'components/CharacterSummaryStrip';
+import CharacterSummaryStrip from 'components/characters/CharacterSummaryStrip';
 import WorkspacePage, { WorkspaceSection, WorkspaceSpinner } from 'components/util/WorkspacePage';
 
 type Day = {

@@ -4,7 +4,7 @@ import CardContent from '@mui/material/CardContent';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import TradeSettingsCard from 'components/TradeSettingsCard';
+import TradeSettingsCard from 'components/settings/TradeSettingsCard';
 import WorkspacePage from 'components/util/WorkspacePage';
 import { useColorMode } from 'theme/ColorModeProvider';
 import { ColorMode } from 'theme/createAppTheme';

@@ -25,8 +25,8 @@ import {
 } from '@internal/shared';
 import { formatNumber, formatNumberScale, formatShare, formatSignedPercent } from 'common/format';
 import EChart from 'components/util/EChart';
-import { PanelLoading, sideColor, SideChip } from './tradeVisuals';
-import { formatHours, MIN_COVERED_HOURS, undercutCadence } from './competition';
+import { PanelLoading, sideColor, SideChip } from 'components/trade/tradeVisuals';
+import { formatHours, MIN_COVERED_HOURS, undercutCadence } from 'components/trade/competition';
 
 /** Competitor activity for one item, from the order book poll. */
 export default function ActivityPanel({ typeId }: { typeId: number }) {

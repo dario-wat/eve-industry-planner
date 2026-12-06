@@ -11,7 +11,7 @@ import axios from 'axios';
 import { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { styled } from '@mui/system';
-import CharacterSelectorListItem from 'components/CharacterSelectorListItem';
+import CharacterSelectorListItem from 'components/characters/CharacterSelectorListItem';
 
 const drawerWidth = 200;
 

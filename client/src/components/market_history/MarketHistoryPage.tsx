@@ -23,7 +23,7 @@ import MarketHistorySummaryTable, { HistoryHeadline } from './MarketHistorySumma
 import TradeCalculator from './TradeCalculator';
 import OrderBookPanel from './OrderBookPanel';
 import YourPositionPanel from './YourPositionPanel';
-import { PanelLoading } from './tradeVisuals';
+import { PanelLoading } from 'components/trade/tradeVisuals';
 import { ITEM_TABS, ItemTab, itemPageAtom } from './itemPageStore';
 import ActivityPanel from './ActivityPanel';
 import WorkspacePage from 'components/util/WorkspacePage';

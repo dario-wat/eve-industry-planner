@@ -12,8 +12,8 @@ import { useTheme } from '@mui/material/styles';
 import { addDays, formatDistanceToNowStrict, subDays } from 'date-fns';
 import { BookSide, MarketOrdersRes, WalletTransactionsRes } from '@internal/shared';
 import { formatIsk, formatNumber, formatShare } from 'common/format';
-import { PanelLoading, profitColor, sideColor, SideChip } from './tradeVisuals';
-import OrderStandingCell from 'components/OrderStandingCell';
+import { PanelLoading, profitColor, sideColor, SideChip } from 'components/trade/tradeVisuals';
+import OrderStandingCell from 'components/trade/OrderStandingCell';
 
 const SUMMARY_DAYS = 30;
 const RECENT_FILLS = 5;

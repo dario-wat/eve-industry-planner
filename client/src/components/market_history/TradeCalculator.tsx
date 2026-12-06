@@ -25,7 +25,7 @@ import {
   TradeLocationRes,
 } from '@internal/shared';
 import { formatIsk, formatNumber, formatShare } from 'common/format';
-import { PanelLoading, profitColor, sideColor, SideChip } from './tradeVisuals';
+import { PanelLoading, profitColor, sideColor, SideChip } from 'components/trade/tradeVisuals';
 
 /**
  * Buy order at the buy station, sell order at the sell station (both set in Settings), at the

@@ -9,12 +9,12 @@ import { alpha, useTheme } from '@mui/material/styles';
 import SearchIcon from '@mui/icons-material/Search';
 import { DataGrid, GridColDef } from '@mui/x-data-grid';
 import { BookSide, CharacterContextRes, MarketOrdersRes } from '@internal/shared';
-import OrderStandingCell, { standingRank } from 'components/OrderStandingCell';
+import OrderStandingCell, { standingRank } from 'components/trade/OrderStandingCell';
 import { formatIsk, formatNumber } from 'common/format';
 import EveIconAndName from 'components/util/EveIconAndName';
 import WorkspacePage, { WorkspaceSection } from 'components/util/WorkspacePage';
 import Stat from 'components/util/Stat';
-import { sideColor, SideChip } from 'components/market_history/tradeVisuals';
+import { sideColor, SideChip } from 'components/trade/tradeVisuals';
 import { smallGridSx } from 'components/util/dataGridStyles';
 
 type Order = MarketOrdersRes[number];

@@ -17,7 +17,7 @@ import { TransactionsPageRes } from '@internal/shared';
 import { formatIsk, formatNumber } from 'common/format';
 import Stat from 'components/util/Stat';
 import WorkspacePage, { WorkspaceFill, WorkspaceSpinner } from 'components/util/WorkspacePage';
-import { profitColor } from 'components/market_history/tradeVisuals';
+import { profitColor } from 'components/trade/tradeVisuals';
 import AllMarketTransactionsDataGrid from './AllMarketTransactionsDataGrid';
 import AggregatedTransactionsDataGrid from './AggregatedTransactionsDataGrid';
 import OverallTransactionCharts from './OverallTransactionCharts';

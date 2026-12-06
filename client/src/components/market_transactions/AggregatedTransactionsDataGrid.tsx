@@ -2,7 +2,7 @@ import Box from '@mui/material/Box';
 import { DataGrid, GridColDef } from '@mui/x-data-grid';
 import { formatIsk, formatMaybe, formatNumber, formatShare } from 'common/format';
 import EveIconAndName from 'components/util/EveIconAndName';
-import { profitColor } from 'components/market_history/tradeVisuals';
+import { profitColor } from 'components/trade/tradeVisuals';
 import { ItemAggregate } from './transactionAggregate';
 import { smallGridSx } from 'components/util/dataGridStyles';
 

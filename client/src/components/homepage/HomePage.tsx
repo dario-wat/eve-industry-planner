@@ -15,23 +15,23 @@ import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import type { } from '@mui/x-data-grid/themeAugmentation';
 import { useContext, useState } from 'react';
 import HomePageAppBar from 'components/homepage/HomePageAppBar';
-import NavigationDrawer from 'components/NavigationDrawer';
-import AssetsPage from 'components/AssetsPage';
-import ContractsPage from 'components/ContractsPage';
-import IndustryJobsPage from 'components/IndustryJobsPage';
+import NavigationDrawer from 'components/homepage/NavigationDrawer';
+import AssetsPage from 'components/assets/AssetsPage';
+import ContractsPage from 'components/contracts/ContractsPage';
+import IndustryJobsPage from 'components/industry/IndustryJobsPage';
 import DashboardPage from 'components/dashboard/DashboardPage';
 import { UserContext } from 'contexts/UserContext';
 import EveLoginButton from './EveLoginButton';
 import { useColorMode } from 'theme/ColorModeProvider';
 import MarketTransactionsPage from 'components/market_transactions/MarketTransactionsPage';
-import MarketOrdersPage from 'components/MarketOrdersPage';
+import MarketOrdersPage from 'components/market_orders/MarketOrdersPage';
 import { Route, Routes } from 'react-router-dom';
-import MarketComparisonPage from 'components/MarketComparisonPage';
-import CharactersPage from 'components/CharactersPage';
+import MarketComparisonPage from 'components/market_comparison/MarketComparisonPage';
+import CharactersPage from 'components/characters/CharactersPage';
 import MarketHistoryPage from 'components/market_history/MarketHistoryPage';
 import MarketHistoryScanPage from 'components/market_scan/MarketHistoryScanPage';
-import SettingsPage from 'components/SettingsPage';
-import JobsPage from 'components/JobsPage';
+import SettingsPage from 'components/settings/SettingsPage';
+import JobRunsPage from 'components/job_runs/JobRunsPage';
 import NetWorthPage from 'components/net_worth/NetWorthPage';
 
 export default function HomePage() {
@@ -111,7 +111,7 @@ export default function HomePage() {
       path: '/jobs',
       label: 'Jobs',
       icon: <ScheduleIcon />,
-      component: JobsPage,
+      component: JobRunsPage,
       footer: true,
     },
     {

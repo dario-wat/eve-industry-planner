@@ -19,7 +19,7 @@ import {
 } from '@internal/shared';
 import { formatIsk, formatNumber } from 'common/format';
 import EChart from 'components/util/EChart';
-import { PanelLoading, sideColor, SideChip } from './tradeVisuals';
+import { PanelLoading, sideColor, SideChip } from 'components/trade/tradeVisuals';
 
 /** The chart covers prices within this share of the best one; the table lists every order. */
 const CHART_PRICE_SPAN = 0.25;

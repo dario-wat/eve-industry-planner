@@ -21,12 +21,12 @@ import useAxios from 'axios-hooks';
 import React, { useState } from 'react';
 import { first, min, uniq } from 'underscore';
 import { formatNumber } from 'common/format';
-import EveIconAndName from './util/EveIconAndName';
-import { ColoredNumber } from './util/numbers';
+import EveIconAndName from 'components/util/EveIconAndName';
+import { ColoredNumber } from 'components/util/numbers';
 import { styled } from '@mui/system';
 import { ContentCopy as ContentCopyIcon } from '@mui/icons-material';
-import CopySnackbar from './util/CopySnackbar';
-import WorkspacePage from './util/WorkspacePage';
+import CopySnackbar from 'components/util/CopySnackbar';
+import WorkspacePage from 'components/util/WorkspacePage';
 import { sum } from 'mathjs';
 
 type Location = { locationId: number; locationName: string };
