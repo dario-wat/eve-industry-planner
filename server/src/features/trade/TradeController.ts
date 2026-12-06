@@ -26,12 +26,7 @@ export default class TradeController extends Controller {
     this.appGet(
       '/trade_scan',
       async (_req: Request, res: Response, actorContext: ActorContext) => {
-        try {
-          res.json(await this.tradeService.genxScan(actorContext));
-        } catch (error) {
-          console.error('Trade scan failed', error);
-          res.status(500).send('Could not load the trade scan');
-        }
+        res.json(await this.tradeService.genxScan(actorContext));
       },
     );
 
@@ -55,12 +50,7 @@ export default class TradeController extends Controller {
           res.status(400).send('typeId must be a positive integer');
           return;
         }
-        try {
-          res.json(await this.tradeActivityService.genxActivity(actorContext, typeId));
-        } catch (error) {
-          console.error(`Trade activity failed for ${typeId}`, error);
-          res.status(500).send('Could not load activity');
-        }
+        res.json(await this.tradeActivityService.genxActivity(actorContext, typeId));
       },
     );
   }

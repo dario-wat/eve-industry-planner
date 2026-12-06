@@ -9,12 +9,12 @@ type RouterHandlerFn = (
 ) => Promise<void>;
 
 /**
- * Every controller should use ActorContext, but getting it (untyped) 
+ * Every controller should use ActorContext, but getting it (untyped)
  * from res.locals.actorContext is a bit clumsy.
  * So we use this class to do that. It provides several improved functions
  * that are alternatives to app.get, app.post and so on, that better handle
  * ActorContexts.
- * 
+ *
  * Also changing controllers to classes makes dependency injection better
  * since we can inject into constructor params instead of using Container.
  */
@@ -34,25 +34,31 @@ export default abstract class Controller {
 
   /** Helper function to define a `get` endpoint. */
   protected appGet(route: string, handler: RouterHandlerFn): void {
-    this.router.get(route, async (req: Request, res: Response) => {
-      console.log(`GET ${route}`);
-      await handler(req, res, res.locals.actorContext);
-    });
+    this.router.get(route, wrapHandler('GET', route, handler));
   }
 
   /** Helper function to define `post` endpoint. */
   protected appPost(route: string, handler: RouterHandlerFn): void {
-    this.router.post(route, async (req: Request, res: Response) => {
-      console.log(`POST ${route}`);
-      await handler(req, res, res.locals.actorContext);
-    });
+    this.router.post(route, wrapHandler('POST', route, handler));
   }
 
   /** Helper function to define 'delete' endpoint. */
   protected appDelete(route: string, handler: RouterHandlerFn): void {
-    this.router.delete(route, async (req: Request, res: Response) => {
-      console.log(`DELETE ${route}`);
-      await handler(req, res, res.locals.actorContext);
-    });
+    this.router.delete(route, wrapHandler('DELETE', route, handler));
   }
+}
+
+// Express 4 does not catch rejected async handlers; without this the request hangs.
+function wrapHandler(method: string, route: string, handler: RouterHandlerFn) {
+  return async (req: Request, res: Response): Promise<void> => {
+    console.log(`${method} ${route}`);
+    try {
+      await handler(req, res, res.locals.actorContext);
+    } catch (error) {
+      console.error(`${method} ${route} failed`, error);
+      if (!res.headersSent) {
+        res.status(500).send(`${method} ${route} failed`);
+      }
+    }
+  };
 }

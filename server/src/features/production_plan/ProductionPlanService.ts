@@ -47,12 +47,15 @@ export default class ProductionPlanService {
   ): Promise<ProductionPlanRes> {
     const ppData = await this.genProductionPlanCreationData(actorContext, group);
 
-    const indyAssets = Object.fromEntries(
-      ppData.activeIndustryJobs.map((j) => {
-        const bp = this.sdeData.productBlueprintFromTypeId(j.product_type_id);
-        return [j.product_type_id, (bp?.quantity ?? 0) * j.runs];
-      })
-    ) as Record<number, number>;
+    const indyAssets: Record<number, number> = {};
+    for (const job of ppData.activeIndustryJobs) {
+      if (job.activity_id !== MANUFACTURING && job.activity_id !== REACTION) {
+        continue;
+      }
+      const bp = this.sdeData.productBlueprintFromTypeId(job.product_type_id);
+      indyAssets[job.product_type_id] =
+        (indyAssets[job.product_type_id] ?? 0) + (bp?.quantity ?? 0) * job.runs;
+    }
 
     const fullAssets = mergeAssetQuantities(indyAssets, ppData.assets);
 
@@ -132,8 +135,9 @@ export default class ProductionPlanService {
 
       const blueprintId = productBlueprint.blueprint_id;
       const bpMaterials =
-        this.sdeData.bpManufactureMaterialsByBlueprint[blueprintId] ||
-        this.sdeData.bpReactionMaterialsByBlueprint[blueprintId];
+        this.sdeData.bpManufactureMaterialsByBlueprint[blueprintId] ??
+        this.sdeData.bpReactionMaterialsByBlueprint[blueprintId] ??
+        [];
 
       // TODO fix this
       const meLevel =

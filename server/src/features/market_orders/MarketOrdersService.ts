@@ -209,7 +209,7 @@ export default class MarketOrdersService {
           return {
             stationId,
             stationName: structure?.name ?? '',
-            items: await this.genLowestItemPrices(orders, itemQuantities),
+            items: this.lowestItemPrices(orders, itemQuantities),
           };
         }
 
@@ -226,17 +226,20 @@ export default class MarketOrdersService {
         return {
           stationId,
           stationName: (await this.stationService.genStationName(main, stationId)) ?? '',
-          items: await this.genLowestItemPrices(orders.flat(), itemQuantities),
+          items: this.lowestItemPrices(
+            orders.flat().filter((order) => order.location_id === stationId),
+            itemQuantities,
+          ),
         };
       })
     );
   }
 
   /** Finds the lowest price from the orders for each item. */
-  private async genLowestItemPrices(
+  private lowestItemPrices(
     orders: EsiMarketOrder[],
     itemQuantities: ItemQuantity[]
-  ): Promise<MarketOrdersComparisonRes[number]['items']> {
+  ): MarketOrdersComparisonRes[number]['items'] {
     const typeQuantities = Object.fromEntries(
       itemQuantities.map(({ name, quantity }) => [this.sdeData.typeByName[name]?.id, quantity])
     );

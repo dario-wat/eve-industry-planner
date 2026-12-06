@@ -32,11 +32,13 @@ function startSdeReleaseCheck(sdeData: EveSdeData): void {
 async function connectToDatabase(
   sequelize: Sequelize,
 ): Promise<void> {
-  await sequelize.authenticate().then(() => {
-    console.log('Connected to MySQL.');
-  }).catch((error) => {
+  try {
+    await sequelize.authenticate();
+  } catch (error) {
     console.error('Unable to connect to the database: ', error);
-  });
+    process.exit(1);
+  }
+  console.log('Connected to MySQL.');
   await sequelize.sync({ alter: true });
 }
 
