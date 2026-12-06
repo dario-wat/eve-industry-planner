@@ -18,7 +18,8 @@ import WorkspacePage, { WorkspaceSpinner } from 'components/util/WorkspacePage';
 import ScanChartTab from './ScanChartTab';
 import ScanItemsTab from './ScanItemsTab';
 import ScanWeekTab from './ScanWeekTab';
-import TradeScanTab, { TradeScanControls, TradeScanSummary, useTradeScan } from './TradeScanTab';
+import TradeScanTab, { TradeScanControls, TradeScanSummary } from './TradeScanTab';
+import { useTradeScan } from './useTradeScan';
 import {
   SCAN_WINDOWS,
   ScanWindowDays,
