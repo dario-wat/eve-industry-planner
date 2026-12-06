@@ -45,7 +45,7 @@ Unit tests (`*.test.ts` next to the code, `node:test`, in `server` and `shared`)
 - `cd server && npx tsc --noEmit -p .` (clean today)
 - `cd client && npx tsc --noEmit -p .` (clean today)
 - `npm test --prefix server` / `npm test --prefix shared`
-- `cd server && npm run lint` / `cd shared && npm run lint`. Both are clean today.
+- `cd server && npm run lint` / `cd shared && npm run lint` / `cd client && npm run lint`. All are clean today.
 
 Rebuild `shared` / `eve-esi` first if you changed them, or the type-check sees the old `dist`.
 
