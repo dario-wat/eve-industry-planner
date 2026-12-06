@@ -11,6 +11,8 @@ import EChart from 'components/util/EChart';
 import CharacterSummaryStrip from 'components/characters/CharacterSummaryStrip';
 import WorkspacePage, { WorkspaceSection, WorkspaceSpinner } from 'components/util/WorkspacePage';
 
+const TABLE_DAYS = 90;
+
 type Day = {
   day: string;
   netWorth: number;
@@ -31,7 +33,7 @@ export default function NetWorthPage() {
 
   const days = useMemo(() => (data == null ? [] : buildDays(data)), [data]);
   const option = useMemo(() => chartOption(theme, days), [theme, days]);
-  const rows = useMemo(() => [...days].reverse(), [days]);
+  const rows = useMemo(() => days.slice(-TABLE_DAYS).reverse(), [days]);
 
   if (error) {
     return <WorkspacePage><Typography color="error">Could not load net worth.</Typography></WorkspacePage>;
@@ -47,7 +49,7 @@ export default function NetWorthPage() {
   const last = days[days.length - 1];
 
   return (
-    <WorkspacePage>
+    <WorkspacePage scroll>
       <Box sx={{ pb: 1, flexShrink: 0, display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
         {last !== undefined &&
           <Typography variant="body2">
@@ -68,14 +70,15 @@ export default function NetWorthPage() {
           </Typography>
         )
         : (
-          <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
-            <WorkspaceSection title="Net worth">
-              <Box sx={{ p: 1, flex: 1, display: 'flex', minHeight: 0 }}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+            <WorkspaceSection title="Net worth" fill={false}>
+              <Box sx={{ p: 1, height: 360, display: 'flex' }}>
                 <EChart option={option} height="100%" />
               </Box>
             </WorkspaceSection>
-            <WorkspaceSection title="Daily">
+            <WorkspaceSection title={`Daily (last ${TABLE_DAYS} days)`} fill={false}>
               <DataGrid
+                autoHeight
                 rows={rows}
                 columns={COLUMNS}
                 getRowId={(row) => row.day}
