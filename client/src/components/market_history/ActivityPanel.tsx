@@ -1,22 +1,13 @@
 import useAxios from 'axios-hooks';
 import { ReactNode, useMemo } from 'react';
 import Box from '@mui/material/Box';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { Theme, useTheme } from '@mui/material/styles';
-import type { EChartsCoreOption } from 'echarts/core';
-import { format, formatDistanceToNowStrict } from 'date-fns';
+import { useTheme } from '@mui/material/styles';
 import {
-  ActivitySideCounts,
   BookSide,
   CompetitionSideRes,
   MarketOrdersRes,
-  TopChangeRes,
   TopTenureRes,
   TradeActivityDayRes,
   TradeActivityRes,
@@ -27,6 +18,8 @@ import { formatNumber, formatNumberScale, formatShare, formatSignedPercent } fro
 import EChart from 'components/util/EChart';
 import { PanelLoading, sideColor, SideChip } from 'components/trade/tradeVisuals';
 import { formatHours, MIN_COVERED_HOURS, undercutCadence } from 'components/trade/competition';
+import { dailyOption, heatmapOption, tenureOption } from './activityChartOptions';
+import { RecentTable, StationsTable, TopChangesTable } from './ActivityTables';
 
 /** Competitor activity for one item, from the order book poll. */
 export default function ActivityPanel({ typeId }: { typeId: number }) {
@@ -279,8 +272,6 @@ function formatStep(share: number): string {
   return share < 0.01 ? `${formatNumber(share * 100, 2)}%` : formatShare(share);
 }
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
 function UndercutHeatmap(props: { cells: number[][]; side: BookSide }) {
   const theme = useTheme();
   const { cells, side } = props;
@@ -288,168 +279,11 @@ function UndercutHeatmap(props: { cells: number[][]; side: BookSide }) {
   return <EChart option={option} height={190} />;
 }
 
-function heatmapOption(theme: Theme, cells: number[][], side: BookSide): EChartsCoreOption {
-  const muted = theme.palette.text.secondary;
-  const max = Math.max(1, ...cells.flat());
-  const hour = (h: number) => String(h).padStart(2, '0');
-  return {
-    animation: false,
-    grid: { left: 34, right: 8, top: 4, bottom: 22 },
-    tooltip: {
-      backgroundColor: theme.palette.background.paper,
-      borderColor: theme.palette.divider,
-      textStyle: { color: theme.palette.text.primary, fontSize: 12 },
-      formatter: (params: { value: [number, number, number] }) => {
-        const [h, day, count] = params.value;
-        return `${WEEKDAYS[day]} ${hour(h)}:00–${hour(h + 1)}:00 UTC<br/>`
-          + `${formatNumber(count)} undercut${count === 1 ? '' : 's'}`;
-      },
-    },
-    xAxis: {
-      type: 'category',
-      data: Array.from({ length: 24 }, (_, h) => hour(h)),
-      axisLabel: { color: muted, fontSize: 10, interval: 2 },
-      axisLine: { show: false },
-      axisTick: { show: false },
-    },
-    yAxis: {
-      type: 'category',
-      data: WEEKDAYS,
-      inverse: true,
-      axisLabel: { color: muted, fontSize: 10 },
-      axisLine: { show: false },
-      axisTick: { show: false },
-    },
-    visualMap: {
-      show: false,
-      min: 0,
-      max,
-      inRange: { color: [theme.palette.action.hover, sideColor(theme, side)] },
-    },
-    series: [{
-      type: 'heatmap',
-      data: cells.flatMap((hours, day) => hours.map((count, h) => [h, day, count])),
-      itemStyle: { borderColor: theme.palette.background.paper, borderWidth: 1 },
-      emphasis: { disabled: true },
-    }],
-  };
-}
-
-const TENURE_BUCKETS: { label: string; maxMinutes: number }[] = [
-  { label: '<15m', maxMinutes: 15 },
-  { label: '15m–1h', maxMinutes: 60 },
-  { label: '1–4h', maxMinutes: 240 },
-  { label: '4–12h', maxMinutes: 720 },
-  { label: '12–24h', maxMinutes: 1440 },
-  { label: '>1d', maxMinutes: Infinity },
-];
-
 function TenureChart(props: { tenures: TopTenureRes[]; side: BookSide }) {
   const theme = useTheme();
   const { tenures, side } = props;
   const option = useMemo(() => tenureOption(theme, tenures, side), [theme, tenures, side]);
   return <EChart option={option} height={170} />;
-}
-
-function tenureOption(theme: Theme, tenures: TopTenureRes[], side: BookSide): EChartsCoreOption {
-  const muted = theme.palette.text.secondary;
-  const divider = theme.palette.divider;
-  const counts = (beaten: boolean) => TENURE_BUCKETS.map((bucket, index) => {
-    const min = index === 0 ? 0 : TENURE_BUCKETS[index - 1].maxMinutes;
-    return tenures.filter((t) =>
-      t.beaten === beaten && t.minutes >= min && t.minutes < bucket.maxMinutes).length;
-  });
-  const series = (name: string, color: string, data: number[]) => ({
-    name,
-    type: 'bar',
-    stack: 'tenure',
-    data,
-    itemStyle: { color },
-    emphasis: { disabled: true },
-  });
-  return {
-    animation: false,
-    grid: { left: 40, right: 8, top: 28, bottom: 22 },
-    legend: {
-      top: 0,
-      itemWidth: 14,
-      itemHeight: 8,
-      textStyle: { color: theme.palette.text.primary, fontSize: 11 },
-    },
-    tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      backgroundColor: theme.palette.background.paper,
-      borderColor: divider,
-      textStyle: { color: theme.palette.text.primary, fontSize: 12 },
-    },
-    xAxis: {
-      type: 'category',
-      data: TENURE_BUCKETS.map((bucket) => bucket.label),
-      axisLabel: { color: muted, fontSize: 11 },
-      axisLine: { lineStyle: { color: divider } },
-      axisTick: { show: false },
-    },
-    yAxis: {
-      type: 'value',
-      minInterval: 1,
-      axisLabel: { color: muted, fontSize: 11 },
-      splitLine: { lineStyle: { color: divider, opacity: 0.6 } },
-    },
-    series: [
-      series('Undercut', sideColor(theme, side), counts(true)),
-      series('Left the top', theme.palette.text.disabled, counts(false)),
-    ],
-  };
-}
-
-const CAUSE_LABELS: Record<TopChangeRes['cause'], string> = {
-  start: 'First seen',
-  beaten: 'Undercut',
-  repriced: 'Top repriced',
-  left: 'Top left',
-};
-
-function TopChangesTable(props: { changes: TopChangeRes[]; myOrderIds: ReadonlySet<number> }) {
-  const theme = useTheme();
-  if (props.changes.length === 0) {
-    return <Typography variant="body2" color="text.secondary">No changes recorded yet.</Typography>;
-  }
-  return (
-    <Box sx={{ maxHeight: 360, overflow: 'auto' }}>
-      <CompactTable head={['When', '', 'What', 'Price', 'Change', '']} rightAligned={[3, 4]} sticky>
-        {props.changes.map((change, index) => {
-          const side: BookSide = change.isBuy ? 'buy' : 'sell';
-          const diff = change.price === null || change.previousPrice === null
-            ? null
-            : change.price - change.previousPrice;
-          const mine = change.orderId !== null && props.myOrderIds.has(change.orderId);
-          return (
-            <TableRow key={index} sx={mine ? { bgcolor: 'action.selected' } : undefined}>
-              <TableCell sx={{ color: 'text.secondary' }}>
-                <Tooltip title={format(new Date(change.observedAt), 'd MMM HH:mm')}>
-                  <span>
-                    {formatDistanceToNowStrict(new Date(change.observedAt), { addSuffix: true })}
-                  </span>
-                </Tooltip>
-              </TableCell>
-              <TableCell><SideChip side={side} /></TableCell>
-              <TableCell>
-                {change.price === null ? 'Side emptied' : CAUSE_LABELS[change.cause]}
-              </TableCell>
-              <TableCell align="right" sx={{ color: sideColor(theme, side), fontWeight: 'bold' }}>
-                {change.price === null ? '—' : formatNumber(change.price, 2)}
-              </TableCell>
-              <TableCell align="right" sx={{ color: 'text.secondary' }}>
-                {diff === null ? '' : `${diff > 0 ? '+' : ''}${formatNumber(diff, 2)}`}
-              </TableCell>
-              <TableCell sx={{ fontWeight: 'bold' }}>{mine ? 'You' : ''}</TableCell>
-            </TableRow>
-          );
-        })}
-      </CompactTable>
-    </Box>
-  );
 }
 
 function SectionLabel({ top, children }: { top?: boolean; children: ReactNode }) {
@@ -491,132 +325,4 @@ function DailyChart(props: { days: TradeActivityDayRes[]; side: BookSide }) {
   const { days, side } = props;
   const option = useMemo(() => dailyOption(theme, days, side), [theme, days, side]);
   return <EChart option={option} height={220} />;
-}
-
-function dailyOption(theme: Theme, days: TradeActivityDayRes[], side: BookSide): EChartsCoreOption {
-  const muted = theme.palette.text.secondary;
-  const divider = theme.palette.divider;
-  const isDark = theme.palette.mode === 'dark';
-  const repricesColor = isDark ? '#9b7be6' : '#5e35b1';
-  const newOrdersColor = isDark ? '#c4951c' : '#b07d00';
-  const series = (name: string, color: string, pick: (counts: ActivitySideCounts) => number) => ({
-    name,
-    type: 'bar',
-    data: days.map(day => pick(day[side])),
-    itemStyle: { color, borderRadius: [2, 2, 0, 0] },
-    barGap: '10%',
-    emphasis: { disabled: true },
-  });
-  return {
-    animation: false,
-    grid: { left: 40, right: 8, top: 28, bottom: 22 },
-    legend: {
-      top: 0,
-      itemWidth: 14,
-      itemHeight: 8,
-      textStyle: { color: theme.palette.text.primary, fontSize: 11 },
-    },
-    tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      backgroundColor: theme.palette.background.paper,
-      borderColor: divider,
-      textStyle: { color: theme.palette.text.primary, fontSize: 12 },
-    },
-    xAxis: {
-      type: 'category',
-      data: days.map(day => format(new Date(`${day.date}T00:00:00Z`), 'd MMM')),
-      axisLabel: { color: muted, fontSize: 11, hideOverlap: true },
-      axisLine: { lineStyle: { color: divider } },
-      axisTick: { show: false },
-    },
-    yAxis: {
-      type: 'value',
-      minInterval: 1,
-      axisLabel: { color: muted, fontSize: 11 },
-      splitLine: { lineStyle: { color: divider, opacity: 0.6 } },
-    },
-    series: [
-      series('Reprices', repricesColor, counts => counts.repriced),
-      series('New orders', newOrdersColor, counts => counts.appeared),
-    ],
-  };
-}
-
-function StationsTable({ stations }: { stations: TradeActivityStationRes[] }) {
-  if (stations.length === 0) {
-    return <Typography variant="body2" color="text.secondary">No activity in the last 24 hours.</Typography>;
-  }
-  return (
-    <CompactTable head={['', 'Station', 'Reprices', 'By orders', 'New', 'Units traded']} rightAligned={[2, 3, 4, 5]}>
-      {stations.map(station => (
-        <TableRow key={`${station.locationId}:${station.isBuy}`}>
-          <TableCell><SideChip side={station.isBuy ? 'buy' : 'sell'} /></TableCell>
-          <TableCell>{station.locationName ?? `Location ${station.locationId}`}</TableCell>
-          <TableCell align="right" sx={{ fontWeight: 'bold' }}>{formatNumber(station.repriced)}</TableCell>
-          <TableCell align="right">{formatNumber(station.repricingOrders)}</TableCell>
-          <TableCell align="right">{formatNumber(station.appeared)}</TableCell>
-          <TableCell align="right">{formatNumberScale(station.unitsTraded)}</TableCell>
-        </TableRow>
-      ))}
-    </CompactTable>
-  );
-}
-
-function RecentTable(props: { data: TradeActivityRes; myOrderIds: ReadonlySet<number> }) {
-  const theme = useTheme();
-  if (props.data.recent.length === 0) {
-    return <Typography variant="body2" color="text.secondary">No reprices or new orders yet.</Typography>;
-  }
-  return (
-    <Box sx={{ maxHeight: 360, overflow: 'auto' }}>
-      <CompactTable head={['When', '', 'Station', 'Price', 'Change', '']} rightAligned={[3, 4]} sticky>
-        {props.data.recent.map((event, index) => {
-          const side: BookSide = event.isBuy ? 'buy' : 'sell';
-          const change = event.previousPrice === null ? null : event.price - event.previousPrice;
-          const mine = props.myOrderIds.has(event.orderId);
-          return (
-            <TableRow key={index} sx={mine ? { bgcolor: 'action.selected' } : undefined}>
-              <TableCell sx={{ color: 'text.secondary' }}>
-                <Tooltip title={format(new Date(event.observedAt), 'd MMM HH:mm')}>
-                  <span>{formatDistanceToNowStrict(new Date(event.observedAt), { addSuffix: true })}</span>
-                </Tooltip>
-              </TableCell>
-              <TableCell><SideChip side={side} /></TableCell>
-              <TableCell>{event.locationName ?? '—'}</TableCell>
-              <TableCell align="right" sx={{ color: sideColor(theme, side), fontWeight: 'bold' }}>
-                {formatNumber(event.price, 2)}
-              </TableCell>
-              <TableCell align="right" sx={{ color: 'text.secondary' }}>
-                {change === null ? 'New order' : `${change > 0 ? '+' : ''}${formatNumber(change, 2)}`}
-              </TableCell>
-              <TableCell sx={{ fontWeight: 'bold' }}>{mine ? 'You' : ''}</TableCell>
-            </TableRow>
-          );
-        })}
-      </CompactTable>
-    </Box>
-  );
-}
-
-function CompactTable(props: {
-  head: string[];
-  rightAligned: number[];
-  sticky?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <Table size="small" stickyHeader={props.sticky} sx={{ width: 'auto', whiteSpace: 'nowrap' }}>
-      <TableHead>
-        <TableRow>
-          {props.head.map((label, index) => (
-            <TableCell key={index} align={props.rightAligned.includes(index) ? 'right' : 'left'}>
-              {label}
-            </TableCell>
-          ))}
-        </TableRow>
-      </TableHead>
-      <TableBody>{props.children}</TableBody>
-    </Table>
-  );
 }
