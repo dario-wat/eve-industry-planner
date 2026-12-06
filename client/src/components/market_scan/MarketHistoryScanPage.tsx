@@ -31,10 +31,10 @@ import {
 } from './marketHistoryScan';
 
 enum ScanTab {
+  TRADE = 'TRADE',
   ITEMS = 'ITEMS',
   WEEK = 'WEEK',
   CHART = 'CHART',
-  TRADE = 'TRADE',
 }
 
 const DEFAULT_WINDOW_DAYS: ScanWindowDays = 30;
@@ -51,7 +51,7 @@ export default function MarketHistoryScanPage() {
   const [minIskText, setMinIskText] = useState(DEFAULT_MIN_ISK_TEXT);
   const [minRangeText, setMinRangeText] = useState('');
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState(ScanTab.ITEMS);
+  const [tab, setTab] = useState(ScanTab.TRADE);
 
   const rows = useMemo(
     () => (data == null ? [] : rowsForWindow(data, windowDays)),
@@ -177,10 +177,10 @@ export default function MarketHistoryScanPage() {
         value={tab}
         onChange={(_, value: ScanTab) => setTab(value)}
       >
+        <Tab label="Trade" value={ScanTab.TRADE} />
         <Tab label="Items" value={ScanTab.ITEMS} />
         <Tab label="This week" value={ScanTab.WEEK} />
         <Tab label="Chart" value={ScanTab.CHART} />
-        <Tab label="Trade" value={ScanTab.TRADE} />
       </Tabs>
       {tab === ScanTab.ITEMS && (
         <ScanItemsTab rows={visible} onOpen={openType} />

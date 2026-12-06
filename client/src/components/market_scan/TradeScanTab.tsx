@@ -4,6 +4,7 @@ import {
   Box,
   MenuItem,
   TextField,
+  Theme,
   Typography,
 } from '@mui/material';
 import { DataGrid } from '@mui/x-data-grid';
@@ -11,6 +12,7 @@ import { formatNumber } from 'common/format';
 import { WorkspaceFill } from 'components/util/WorkspacePage';
 import { PanelLoading } from 'components/trade/tradeVisuals';
 import { smallGridSx } from 'components/util/dataGridStyles';
+import { gridRowTints } from 'theme/createAppTheme';
 import { TradeScanState } from './useTradeScan';
 import { tradeScanColumns } from './tradeScanColumns';
 
@@ -85,6 +87,27 @@ export function TradeScanSummary({ state }: { state: TradeScanState }) {
 
 const UNSORTED_HEADER_ICONS = '& .MuiDataGrid-columnHeader:not(.MuiDataGrid-columnHeader--sorted) '
   + '.MuiDataGrid-iconButtonContainer';
+const ITEM_CELL = '.MuiDataGrid-cell[data-field="name"]';
+
+function stickyItemColumnSx(theme: Theme) {
+  const tints = gridRowTints(theme.palette.mode);
+  const tint = (color: string) => `linear-gradient(${color}, ${color})`;
+  return {
+    [`& ${ITEM_CELL}, & .MuiDataGrid-columnHeader[data-field="name"]`]: {
+      position: 'sticky',
+      left: 0,
+      zIndex: 1,
+      borderRight: `1px solid ${theme.palette.divider}`,
+    },
+    // Opaque, so the columns scrolling underneath don't show through the row tints.
+    [`& ${ITEM_CELL}`]: { backgroundColor: 'var(--DataGrid-pinnedBackground)' },
+    [`& .MuiDataGrid-row:nth-of-type(2n) ${ITEM_CELL}`]: { backgroundImage: tint(tints.stripe) },
+    [`& .MuiDataGrid-row:hover ${ITEM_CELL}`]: { backgroundImage: tint(tints.hover) },
+    '& .MuiDataGrid-columnHeader[data-field="name"]': {
+      backgroundColor: 'var(--DataGrid-containerBackground)',
+    },
+  };
+}
 
 /**
  * A buy order at the buy station and a sell order at the sell station (both set in Settings) for
@@ -138,13 +161,18 @@ export default function TradeScanTab(props: {
             sorting: { sortModel: [{ field: 'profitPerDay', sort: 'desc' }] },
           }}
           onRowClick={(params) => props.onOpen(params.row.typeId)}
-          sx={{
+          // Column pinning is DataGrid Pro only, so the Item column is CSS sticky. Column
+          // virtualization removes its cells once scrolled right (columnBufferPx is ignored while
+          // scrolling), and the free grid can't turn off only columns. Pages are at most 100 rows.
+          disableVirtualization
+          sx={(theme) => ({
             ...smallGridSx,
             '& .MuiDataGrid-row': { cursor: 'pointer' },
             '& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader': { px: '8px' },
             // The sort arrow only on the sorted column, not on hover, so headers keep their width.
             [UNSORTED_HEADER_ICONS]: { display: 'none' },
-          }}
+            ...stickyItemColumnSx(theme),
+          })}
         />
       </WorkspaceFill>
     </>

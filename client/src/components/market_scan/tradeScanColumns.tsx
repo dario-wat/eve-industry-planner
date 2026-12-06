@@ -46,7 +46,7 @@ const baseColumns: GridColDef<TradeRow>[] = [
     description: 'Candidates with orders on both sides at the sell station. Click a row to open '
       + 'the item.',
     flex: 1,
-    minWidth: 160,
+    minWidth: 300,
     renderCell: (params) => (
       <ItemCell typeId={params.row.typeId} categoryId={params.row.categoryId} name={params.row.name} />
     ),

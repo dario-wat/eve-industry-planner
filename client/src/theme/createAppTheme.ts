@@ -9,16 +9,20 @@ export type ColorMode = 'light' | 'dark';
 
 export const COLOR_MODE_STORAGE_KEY = 'colorMode';
 
+/** The translucent tints the grid paints on hovered and even rows. */
+export function gridRowTints(mode: ColorMode) {
+  const isDark = mode === 'dark';
+  return {
+    hover: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(220, 220, 220, .5)',
+    stripe: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(240, 240, 240, .5)',
+  };
+}
+
 export default function createAppTheme(mode: ColorMode = 'light') {
   const isDark = mode === 'dark';
   const pageBackground = isDark ? '#121212' : '#dcdcdc';
   const paperBackground = isDark ? '#1e1e1e' : '#fff';
-  const gridHover = isDark
-    ? 'rgba(255, 255, 255, 0.08)'
-    : 'rgba(220, 220, 220, .5)';
-  const gridStripe = isDark
-    ? 'rgba(255, 255, 255, 0.04)'
-    : 'rgba(240, 240, 240, .5)';
+  const { hover: gridHover, stripe: gridStripe } = gridRowTints(mode);
   const gridHeader = isDark ? '#1e3a5f' : '#e8f0fe';
   const gridHeaderBorder = isDark
     ? 'rgba(255, 255, 255, 0.16)'
