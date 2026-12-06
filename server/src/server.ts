@@ -57,9 +57,11 @@ async function init() {
 
   // Needs to be called after the database init
   console.log('Loading EVE SDE data');
+  const heapBefore = process.memoryUsage().heapUsed;
   const sdeData = await EveSdeData.init();
   Container.set(EveSdeData, sdeData);
-  const sdeMb = Buffer.byteLength(JSON.stringify(sdeData)) / (1024 * 1024);
+  // Approximate: includes whatever else was allocated, minus anything collected meanwhile.
+  const sdeMb = (process.memoryUsage().heapUsed - heapBefore) / (1024 * 1024);
   console.log(`SDE data loaded: release ${sdeData.release ?? 'unknown'}, ${sdeMb.toFixed(1)} MB`);
   startSdeReleaseCheck(sdeData);
 

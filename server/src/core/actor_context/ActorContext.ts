@@ -1,46 +1,31 @@
 import { EsiCharacter } from '../esi/models/EsiCharacter';
 import { Account } from '../account/Account';
-import memoize from 'memoizee';
+
+type CharacterLogin = { character: EsiCharacter; isLoggedIn: boolean };
 
 /**
  * This class represents the currently logged in user/account/actor.
  * It contains a bunch of data and methods to manage the currently logged in
  * user.
+ *
+ * A new instance is made per request, so lookups are cached for the instance's lifetime.
  */
 export default class ActorContext {
+  private accountPromise: Promise<Account | null> | null = null;
+  private characterLoginsPromise: Promise<CharacterLogin[]> | null = null;
 
   constructor(
     public readonly accountId: number | null,
     /** Characters picked in the client's character selector; null means all of them. */
     public readonly selectedCharacterIds: number[] | null = null,
-  ) {
-    this.genAccount = memoize(
-      this.genAccount.bind(this),
-      {
-        primitive: true,
-        async: true,
-        preFetch: true,
-        maxAge: 2000,   // 2 seconds
-      },
-    );
-
-    this.genMainCharacter = memoize(
-      this.genMainCharacter.bind(this),
-      {
-        primitive: true,
-        async: true,
-        preFetch: true,
-        maxAge: 2000,   // 2 seconds
-      },
-    );
-  }
+  ) {}
 
   public async genAccount(): Promise<Account | null> {
     if (this.accountId === null) {
       return null;
     }
-
-    return await Account.findByPk(this.accountId);
+    this.accountPromise ??= Account.findByPk(this.accountId);
+    return await this.accountPromise;
   }
 
   public async genxAccount(): Promise<Account> {
@@ -60,16 +45,12 @@ export default class ActorContext {
     return (await this.genMainCharacter())!;
   }
 
-  /** 
+  /**
    * Fetches a list of EsiCharacters related to this ActorContext. If logged
    * out, returns an empty list.
    */
   public async genLinkedCharacters(): Promise<EsiCharacter[]> {
-    const account = await this.genAccount();
-    if (account === null) {
-      return [];
-    }
-    return await account.getEsiCharacters();
+    return (await this.genCharacterLogins()).map(({ character }) => character);
   }
 
   /**
@@ -77,11 +58,7 @@ export default class ActorContext {
    * refresh tokens (i.e. logged in).
    */
   public async genLoggedInLinkedCharacters(): Promise<EsiCharacter[]> {
-    const characters = await this.genLinkedCharacters();
-    const charactersWithLogin = await Promise.all(characters.map(async character =>
-      ({ character, isLoggedIn: await character.isLoggedIn() }))
-    );
-    return charactersWithLogin
+    return (await this.genCharacterLogins())
       .filter(({ isLoggedIn }) => isLoggedIn)
       .map(({ character }) => character);
   }
@@ -91,21 +68,40 @@ export default class ActorContext {
    * means none. Falls back to all linked characters if none of the selected are linked anymore.
    */
   public async genSelectedCharacters(): Promise<EsiCharacter[]> {
-    const characters = await this.genLinkedCharacters();
+    return (await this.genSelectedCharacterLogins()).map(({ character }) => character);
+  }
+
+  public async genLoggedInSelectedCharacters(): Promise<EsiCharacter[]> {
+    return (await this.genSelectedCharacterLogins())
+      .filter(({ isLoggedIn }) => isLoggedIn)
+      .map(({ character }) => character);
+  }
+
+  private async genSelectedCharacterLogins(): Promise<CharacterLogin[]> {
+    const logins = await this.genCharacterLogins();
     const selectedIds = this.selectedCharacterIds;
     if (selectedIds === null) {
-      return characters;
+      return logins;
     }
     if (selectedIds.length === 0) {
       return [];
     }
-    const selected = characters.filter((c) => selectedIds.includes(c.characterId));
-    return selected.length > 0 ? selected : characters;
+    const selected = logins.filter(({ character }) => selectedIds.includes(character.characterId));
+    return selected.length > 0 ? selected : logins;
   }
 
-  public async genLoggedInSelectedCharacters(): Promise<EsiCharacter[]> {
-    const characters = await this.genSelectedCharacters();
-    const isLoggedIn = await Promise.all(characters.map((c) => c.isLoggedIn()));
-    return characters.filter((_, i) => isLoggedIn[i]);
+  private genCharacterLogins(): Promise<CharacterLogin[]> {
+    this.characterLoginsPromise ??= (async () => {
+      const account = await this.genAccount();
+      if (account === null) {
+        return [];
+      }
+      const characters = await account.getEsiCharacters();
+      return await Promise.all(characters.map(async (character) => ({
+        character,
+        isLoggedIn: await character.isLoggedIn(),
+      })));
+    })();
+    return this.characterLoginsPromise;
   }
 }

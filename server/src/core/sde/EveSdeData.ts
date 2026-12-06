@@ -86,6 +86,7 @@ type SdeSnapshot = {
   bpReactionMaterialsByBlueprint: { [blueprint_id: number]: EveSdeBlueprintMaterial[] };
   bpReactionProductsByProduct: { [type_id: number]: EveSdeBlueprintMaterial };
   blueprints: { [blueprint_id: number]: EveSdeBlueprint };
+  tradeableTypes: { id: number; name: string }[];
 };
 
 /**
@@ -102,7 +103,6 @@ type SdeSnapshot = {
  * inside it rather than the instance.
  */
 export default class EveSdeData {
-  private static initialized: boolean = false;
   private reloading = false;
 
   private constructor(private snapshot: SdeSnapshot) {}
@@ -162,37 +162,18 @@ export default class EveSdeData {
     return blueprintId !== undefined ? this.blueprints[blueprintId] : undefined;
   }
 
-  /** Published types with a market group, outside the excluded trade categories. */
-  private isTradeableType(type: EveSdeType): boolean {
-    const categoryId = this.categoryIdFromTypeId(type.id);
-    return type.published === true
-      && typeof type.market_group_id === 'number'
-      && (categoryId === undefined
-        || !TRADE_UNIVERSE_EXCLUDED_CATEGORY_IDS.includes(categoryId));
-  }
-
   /** Type IDs that can appear on the regional market and are in scope for station trading. */
   public tradeableTypeIds(): number[] {
-    return Object.values(this.types)
-      .filter((type) => this.isTradeableType(type))
-      .map((type) => type.id);
+    return this.snapshot.tradeableTypes.map((type) => type.id);
   }
 
   /** Tradeable types for the item picker. */
   public tradeableTypes(): { id: number; name: string }[] {
-    return Object.values(this.types).flatMap((type) => {
-      if (!this.isTradeableType(type)) {
-        return [];
-      }
-      return [{ id: type.id, name: type.name }];
-    });
+    return this.snapshot.tradeableTypes;
   }
 
   /** Loads SDE from MySQL into memory. */
   public static async init(): Promise<EveSdeData> {
-    if (this.initialized) {
-      throw new Error('EveSdeData is already initialized!');
-    }
     return new EveSdeData(await genxLoadSnapshot());
   }
 
@@ -251,12 +232,13 @@ async function genxReadSnapshot(release: string | null): Promise<SdeSnapshot> {
     EveSdeMarketGroup[];
   const blueprintData = await Blueprint.findAll({ raw: true }) as unknown as BlueprintRow[];
   const blueprintIndexes = indexesFromBlueprints(blueprintData);
+  const groups = mapify(groupsData, 'id');
 
   return {
     release,
     types: mapify(typesData, 'id'),
     typeByName: mapify(typesData, 'name'),
-    groups: mapify(groupsData, 'id'),
+    groups,
     categories: mapify(categoriesData, 'id'),
     stations: mapify(stationsData, 'id'),
     solarSystems: mapify(solarSystemsData, 'id'),
@@ -267,7 +249,22 @@ async function genxReadSnapshot(release: string | null): Promise<SdeSnapshot> {
     bpReactionMaterialsByBlueprint: blueprintIndexes.reactionMaterialsByBlueprint,
     bpReactionProductsByProduct: blueprintIndexes.reactionProductsByProduct,
     blueprints: blueprintIndexes.blueprints,
+    tradeableTypes: typesData
+      .filter((type) => isTradeableType(type, groups))
+      .map((type) => ({ id: type.id, name: type.name })),
   };
+}
+
+/** Published types with a market group, outside the excluded trade categories. */
+function isTradeableType(
+  type: EveSdeType,
+  groups: { [group_id: number]: EveSdeGroup },
+): boolean {
+  const categoryId = groups[type.group_id]?.category_id;
+  return type.published === true
+    && typeof type.market_group_id === 'number'
+    && (categoryId === undefined
+      || !TRADE_UNIVERSE_EXCLUDED_CATEGORY_IDS.includes(categoryId));
 }
 
 type BlueprintRow = { id: number; activities: unknown };

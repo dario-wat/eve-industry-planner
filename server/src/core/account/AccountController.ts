@@ -24,6 +24,9 @@ export default class AccountController extends Controller {
       '/linked_characters',
       async (_req: Request, res: Response, actorContext: ActorContext) => {
         const characters = await actorContext.genLinkedCharacters();
+        const loggedInIds = new Set(
+          (await actorContext.genLoggedInLinkedCharacters()).map((c) => c.characterId),
+        );
         const selectedIds = new Set(
           (await actorContext.genSelectedCharacters()).map((c) => c.characterId),
         );
@@ -32,12 +35,11 @@ export default class AccountController extends Controller {
           const portrait = await genNullOnEsiError(
             () => this.esiQuery.genxPortrait(character.characterId),
           );
-          const isLoggedIn = await character.isLoggedIn();
           return {
             characterId: character.characterId,
             characterName: character.characterName,
             portrait: portrait?.px128x128,
-            tokenExpired: !isLoggedIn,
+            tokenExpired: !loggedInIds.has(character.characterId),
             selected: selectedIds.has(character.characterId),
           };
         };
