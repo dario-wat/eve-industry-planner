@@ -20,6 +20,9 @@ export default function WorkspacePage({ children, scroll = false }: Props) {
         flexDirection: 'column',
         pt: 0.75,
         overflow: scroll ? 'auto' : 'hidden',
+        // DataGrid misses the resize when the page scrollbar appears and keeps a sliver of
+        // horizontal scroll, so reserve the scrollbar's space up front.
+        scrollbarGutter: scroll ? 'stable' : undefined,
       }}
     >
       {children}
