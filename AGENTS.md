@@ -12,7 +12,7 @@ Node `>=26` (`.nvmrc` / `.node-version`). TypeScript everywhere. Windows dev mac
 
 | Path | What it is |
 | --- | --- |
-| `client/` | CRA React 18 app (MUI 5 + MUI X DataGrid, Recoil, axios-hooks, ECharts). Router basename `/eve-industry-planner` (matches GitHub Pages). API base URL is hard-coded in `client/src/index.tsx` (`http://localhost:8080`). |
+| `client/` | CRA React 18 app (MUI 5 + MUI X DataGrid, Recoil, axios-hooks, ECharts). Router basename `/eve-industry-planner` (matches GitHub Pages). API base URL is `REACT_APP_API_URL`, default `http://localhost:8080` (`client/src/index.tsx`). |
 | `server/` | Express + TypeDI + Sequelize (MySQL), CommonJS, run with ts-node in dev; compiled to `server/dist` (`npm run build --prefix server`) for the Docker image. |
 | `shared/` | `@internal/shared`: API response types (`src/api.ts`) plus small helpers (`util.ts`, `date.ts`) and the pure fee and round-trip math (`tradeFees.ts`), so the client can recompute without a request. Compiled to `shared/dist`. |
 | `libs/eve-esi/` | Local ESM-only library `eve-esi`: EVE SSO, token refresh, and every ESI endpoint the app uses. Stores nothing itself. Compiled to `libs/eve-esi/dist`. |
