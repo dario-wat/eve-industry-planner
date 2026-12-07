@@ -179,7 +179,7 @@ const COLUMNS: GridColDef<Day>[] = [
   numberColumn('gain', 'Gain', formatIsk, true),
   numberColumn('inOut', 'In/Out', formatIsk, true),
   numberColumn('change', 'Change', formatIsk),
-  numberColumn('gainPct', '% Gain', percent),
+  numberColumn('gainPct', '% Gain', percent, true),
   numberColumn('gainPct7d', '7d % Gain Avg', percent),
   numberColumn('gainPct28d', '28d % Gain Avg', percent),
   numberColumn('gain7d', '7d Gain Avg', formatIsk),
