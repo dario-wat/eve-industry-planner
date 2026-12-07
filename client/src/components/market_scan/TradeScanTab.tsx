@@ -64,6 +64,12 @@ export function TradeScanControls({ state }: { state: TradeScanState }) {
         onChange={(event) => state.setMaxDriftText(event.target.value)}
         sx={{ width: 130 }}
       />
+      <TextField
+        label="Max flow skew ×"
+        value={state.maxSkewText}
+        onChange={(event) => state.setMaxSkewText(event.target.value)}
+        sx={{ width: 130 }}
+      />
     </Box>
   );
 }

@@ -217,6 +217,8 @@ export type TradeActivityRes = {
   recent: TradeActivityEventRes[];
   /** Fights for the top at the sell station. */
   competition: TradeCompetitionRes;
+  /** The days of `days` the trade ledger covers, oldest first. Today is partial. */
+  flowDays: TradeFlowDayRes[];
 };
 
 /**
@@ -376,11 +378,43 @@ export type TradeScanSideRes = {
   competition: CompetitionSideRes | null;
 };
 
+/**
+ * Units leaving one side's orders in Jita and Perimeter, from the 5-minute poll: partial fills
+ * plus vanished orders classified as filled. Orders listed and filled between two polls are
+ * never seen.
+ */
+export type TradeFlowSideRes = {
+  units: number;
+  /** Units on vanished orders classified neither filled nor cancelled. */
+  unknownUnits: number;
+};
+
+/**
+ * Buy side: units sold into buy orders, which is what fills yours. Sell side: units bought from
+ * sell orders. Not split by station.
+ */
+export type TradeFlowRes = {
+  buy: TradeFlowSideRes;
+  sell: TradeFlowSideRes;
+};
+
+/** Units per day over the last `windowDays` full UTC days. */
+export type TradeFlowWindowRes = TradeFlowRes & {
+  windowDays: number;
+  /** Days of the window the ledger covers, which the units are divided by. */
+  daysCovered: number;
+};
+
+/** One UTC day of the trade flow. */
+export type TradeFlowDayRes = TradeFlowRes & { date: string };
+
 /** Null on a side with no competing orders. */
 export type TradeScanItemRes = {
   typeId: number;
   buy: TradeScanSideRes | null;
   sell: TradeScanSideRes | null;
+  /** One per window (7, 30, 90 days) the ledger covers and the type has rows in. */
+  flows: TradeFlowWindowRes[];
 };
 
 /**

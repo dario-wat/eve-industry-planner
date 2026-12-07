@@ -1,8 +1,14 @@
 import { Theme } from '@mui/material/styles';
 import type { EChartsCoreOption } from 'echarts/core';
 import { format } from 'date-fns';
-import { ActivitySideCounts, BookSide, TopTenureRes, TradeActivityDayRes } from '@internal/shared';
-import { formatNumber } from 'common/format';
+import {
+  ActivitySideCounts,
+  BookSide,
+  TopTenureRes,
+  TradeActivityDayRes,
+  TradeFlowDayRes,
+} from '@internal/shared';
+import { formatNumber, formatNumberScale } from 'common/format';
 import { sideColor } from 'components/trade/tradeVisuals';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -161,6 +167,64 @@ export function dailyOption(theme: Theme, days: TradeActivityDayRes[], side: Boo
     series: [
       series('Reprices', repricesColor, counts => counts.repriced),
       series('New orders', newOrdersColor, counts => counts.appeared),
+    ],
+  };
+}
+
+export function flowOption(theme: Theme, days: TradeFlowDayRes[]): EChartsCoreOption {
+  const muted = theme.palette.text.secondary;
+  const divider = theme.palette.divider;
+  const series = (
+    name: string,
+    side: BookSide,
+    unknown: boolean,
+  ) => ({
+    name,
+    type: 'bar',
+    stack: side,
+    data: days.map((day) => (unknown ? day[side].unknownUnits : day[side].units)),
+    itemStyle: {
+      color: sideColor(theme, side),
+      opacity: unknown ? 0.35 : 1,
+      borderRadius: unknown ? [2, 2, 0, 0] : 0,
+    },
+    barGap: '10%',
+    emphasis: { disabled: true },
+  });
+  return {
+    animation: false,
+    grid: { left: 48, right: 8, top: 28, bottom: 22 },
+    legend: {
+      top: 0,
+      itemWidth: 14,
+      itemHeight: 8,
+      textStyle: { color: theme.palette.text.primary, fontSize: 11 },
+    },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      backgroundColor: theme.palette.background.paper,
+      borderColor: divider,
+      textStyle: { color: theme.palette.text.primary, fontSize: 12 },
+      valueFormatter: (value: number) => formatNumber(value),
+    },
+    xAxis: {
+      type: 'category',
+      data: days.map((day) => format(new Date(`${day.date}T00:00:00Z`), 'd MMM')),
+      axisLabel: { color: muted, fontSize: 11, hideOverlap: true },
+      axisLine: { lineStyle: { color: divider } },
+      axisTick: { show: false },
+    },
+    yAxis: {
+      type: 'value',
+      axisLabel: { color: muted, fontSize: 11, formatter: formatNumberScale },
+      splitLine: { lineStyle: { color: divider, opacity: 0.6 } },
+    },
+    series: [
+      series('Sold into buy orders', 'buy', false),
+      series('Buy side, not judged', 'buy', true),
+      series('Bought from sell orders', 'sell', false),
+      series('Sell side, not judged', 'sell', true),
     ],
   };
 }

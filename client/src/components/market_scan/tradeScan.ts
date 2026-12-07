@@ -3,6 +3,8 @@ import {
   FeeRates,
   relistBudget,
   roundTrip,
+  TradeFlowRes,
+  TradeFlowWindowRes,
   TradeScanRes,
 } from '@internal/shared';
 import { ScanRow } from './marketHistoryScan';
@@ -28,8 +30,15 @@ export type TradeRow = {
   sellOrders: number;
   buyDepth: number;
   sellDepth: number;
-  /** The volume share of median daily units; can be below 1. */
+  /**
+   * The volume share of the slower side: median daily units times the slower side's share of the
+   * trade flow, or half without a flow. Can be below 1.
+   */
   unitsPerDay: number;
+  /** Units per day on each side from the order book poll, over the row's window. */
+  flow: TradeFlowWindowRes | null;
+  /** The busier side's units over the slower side's; null without a flow on either side. */
+  flowSkew: number | null;
   profitPerUnit: number;
   margin: number;
   roi: number;
@@ -74,7 +83,8 @@ export function tradeRows(
     const bookSell = item.sell.bestPrice;
     const buyPrice = row.medianLow == null ? bookBuy : Math.max(bookBuy, row.medianLow);
     const sellPrice = row.medianHigh == null ? bookSell : Math.min(bookSell, row.medianHigh);
-    const unitsPerDay = row.medianUnits * options.volumeShare;
+    const flow = item.flows.find((entry) => entry.windowDays === row.windowDays) ?? null;
+    const unitsPerDay = row.medianUnits * slowerSideShare(flow) * options.volumeShare;
     const input = {
       buy: { price: buyPrice, rates: options.buyRates, mode: 'order' as const },
       sell: { price: sellPrice, rates: options.sellRates, mode: 'order' as const },
@@ -104,6 +114,8 @@ export function tradeRows(
       buyDepth: item.buy.depth1Pct,
       sellDepth: item.sell.depth1Pct,
       unitsPerDay,
+      flow,
+      flowSkew: flowSkew(flow),
       profitPerUnit: trip.profitPerUnit,
       margin: trip.margin,
       roi: trip.roi,
@@ -122,6 +134,24 @@ export function tradeRows(
     });
   }
   return result;
+}
+
+/** A round trip goes at the pace of its slower leg. */
+function slowerSideShare(flow: TradeFlowRes | null): number {
+  const total = flow === null ? 0 : flow.buy.units + flow.sell.units;
+  return flow === null || total === 0 ? 0.5 : Math.min(flow.buy.units, flow.sell.units) / total;
+}
+
+function flowSkew(flow: TradeFlowRes | null): number | null {
+  if (flow === null) {
+    return null;
+  }
+  const most = Math.max(flow.buy.units, flow.sell.units);
+  const least = Math.min(flow.buy.units, flow.sell.units);
+  if (most === 0) {
+    return null;
+  }
+  return least === 0 ? Infinity : most / least;
 }
 
 /** A top moving away from the other side is no cost, so only moves toward it count. */
@@ -152,6 +182,8 @@ export type TradeFilters = {
   minUnitsPerDay: number | null;
   /** Rows without a drift yet are kept. */
   maxDriftPerDay: number | null;
+  /** Rows without a flow yet are kept. */
+  maxFlowSkew: number | null;
 };
 
 export function filterTradeRows(rows: readonly TradeRow[], filters: TradeFilters): TradeRow[] {
@@ -160,7 +192,9 @@ export function filterTradeRows(rows: readonly TradeRow[], filters: TradeFilters
     return (filters.minMargin == null || row.margin >= filters.minMargin)
       && (filters.minProfitPerDay == null || row.profitPerDay >= filters.minProfitPerDay)
       && (filters.minUnitsPerDay == null || row.unitsPerDay >= filters.minUnitsPerDay)
-      && (filters.maxDriftPerDay == null || drift === null || drift <= filters.maxDriftPerDay);
+      && (filters.maxDriftPerDay == null || drift === null || drift <= filters.maxDriftPerDay)
+      && (filters.maxFlowSkew == null || row.flowSkew === null
+        || row.flowSkew <= filters.maxFlowSkew);
   });
 }
 
@@ -215,4 +249,17 @@ export function driftTier(row: TradeRow): TradeTier | null {
     return null;
   }
   return share <= DRIFT_OF_PROFIT_GOOD ? 'good' : share >= DRIFT_OF_PROFIT_BAD ? 'bad' : 'middle';
+}
+
+export const SKEW_GOOD = 2;
+export const SKEW_BAD = 5;
+/** Over this share of a side's vanished-order units unclassified, its flow is shaky. */
+export const UNKNOWN_SHARE_NOTE = 0.3;
+
+export function skewTier(row: TradeRow): TradeTier | null {
+  const skew = row.flowSkew;
+  if (skew === null) {
+    return null;
+  }
+  return skew <= SKEW_GOOD ? 'good' : skew >= SKEW_BAD ? 'bad' : 'middle';
 }

@@ -1,6 +1,7 @@
 import {
   buyOrderReaches,
   CompetitionSideRes,
+  TradeFlowWindowRes,
   TradeScanItemRes,
   TradeScanSideRes,
   TradeStation,
@@ -15,6 +16,7 @@ export function tradeScanItems(
   orders: readonly ScanOrder[],
   station: TradeStation,
   competition: ReadonlyMap<number, SidePair<CompetitionSideRes | null>> = new Map(),
+  flows: ReadonlyMap<number, readonly TradeFlowWindowRes[]> = new Map(),
 ): TradeScanItemRes[] {
   const byType = new Map<number, { buy: ScanOrder[]; sell: ScanOrder[] }>();
   for (const order of orders) {
@@ -37,6 +39,7 @@ export function tradeScanItems(
       typeId,
       buy: scanSide(sides.buy, true, fights?.buy ?? null),
       sell: scanSide(sides.sell, false, fights?.sell ?? null),
+      flows: [...flows.get(typeId) ?? []],
     };
   });
 }

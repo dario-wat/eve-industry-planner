@@ -1,6 +1,6 @@
 import { Box, useTheme } from '@mui/material';
 import { GridColDef } from '@mui/x-data-grid';
-import { BookSide, CompetitionSideRes } from '@internal/shared';
+import { BookSide, CompetitionSideRes, TradeFlowSideRes } from '@internal/shared';
 import {
   formatIsk,
   formatNumber,
@@ -21,6 +21,8 @@ import {
   ORDERS_GOOD,
   RELISTS_BAD,
   RELISTS_GOOD,
+  SKEW_BAD,
+  SKEW_GOOD,
   TradeRow,
   TradeTier,
   depthDays,
@@ -28,6 +30,8 @@ import {
   driftTier,
   ordersTier,
   relistsTier,
+  skewTier,
+  UNKNOWN_SHARE_NOTE,
   undercutHours,
 } from './tradeScan';
 
@@ -75,7 +79,32 @@ const baseColumns: GridColDef<TradeRow>[] = [
     + 'at these prices, after fees.'),
   profitColumn('profitPerDay', 'Profit/day', formatIsk, 'Profit per unit times units per day.'),
   numberColumn('unitsPerDay', 'Units/day', formatUnits,
-    'The volume share of median units traded per day.', 66),
+    'The volume share of what the slower side trades: median units traded per day times the '
+    + 'slower side\'s share of Flow/day, or half of it while there is no flow.', 66),
+  pairColumn({
+    field: 'flow',
+    headerName: 'Flow/day',
+    width: 130,
+    help: {
+      summary: 'Units traded per day on each side in Jita and Perimeter over the full days of the '
+        + 'window picked above, from the order book poll: partial fills plus vanished orders '
+        + 'judged filled. While the poll has fewer days than the window, it is divided by the days '
+        + 'it has. A round trip only goes as fast as the slower side. Orders listed and filled '
+        + 'between two polls are never seen. Hover a value for the days it covers and the units '
+        + 'on vanished orders not judged either way; underlined where those are over '
+        + `${formatShare(UNKNOWN_SHARE_NOTE)} of the side.`,
+      buy: 'Units sold into buy orders: how fast buy orders like yours fill.',
+      sell: 'Units bought from sell orders: how fast sell orders like yours fill.',
+      good: `The busier side is at most ${SKEW_GOOD} times the slower one. Both legs fill.`,
+      middle: `${SKEW_GOOD}–${SKEW_BAD} times. One leg waits; Units/day already allows for it.`,
+      bad: `${SKEW_BAD} times or more. One of your orders sits while the other side clears.`,
+      footer: 'The sort goes by the skew, busier side over slower.',
+    },
+    sortValue: (row) => row.flowSkew ?? Infinity,
+    tier: skewTier,
+    buy: (row) => flowPart(row.flow?.buy ?? null, row.flow?.daysCovered ?? 0),
+    sell: (row) => flowPart(row.flow?.sell ?? null, row.flow?.daysCovered ?? 0),
+  }),
   numberColumn('medianIsk', 'Median ISK/day', formatIsk, 'Median ISK traded per day in The '
     + 'Forge in the window picked above; days with no trades count as zero.', 70),
   {
@@ -248,6 +277,25 @@ function undercutPart(stats: CompetitionSideRes | null): PairPart {
   };
 }
 
+function flowPart(side: TradeFlowSideRes | null, daysCovered: number): PairPart {
+  if (side === null) {
+    return { text: '—' };
+  }
+  const seen = side.units + side.unknownUnits;
+  return {
+    text: formatUnitsCompact(side.units),
+    note: seen > 0 && side.unknownUnits / seen > UNKNOWN_SHARE_NOTE
+      ? `${formatShare(side.unknownUnits / seen)} not judged filled or cancelled`
+      : undefined,
+    hint: [
+      `Over ${daysCovered} day${daysCovered === 1 ? '' : 's'}`,
+      side.unknownUnits > 0
+        ? `${formatUnitsCompact(side.unknownUnits)}/day more on vanished orders not judged either way`
+        : undefined,
+    ].filter((text) => text !== undefined).join('. '),
+  };
+}
+
 function driftPart(stats: CompetitionSideRes | null): PairPart {
   if (stats?.driftPerDay == null) {
     return { text: '—' };
@@ -284,6 +332,10 @@ function formatCompact(value: number): string {
 
 function formatUnits(value: number): string {
   return value < 10 ? value.toFixed(value < 1 ? 2 : 1) : formatNumberScale(value);
+}
+
+function formatUnitsCompact(value: number): string {
+  return formatUnits(value).replace(' ', '');
 }
 
 function numberColumn(

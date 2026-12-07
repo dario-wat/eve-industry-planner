@@ -23,6 +23,8 @@ export type TradeScanState = {
   setMinUnitsText: (text: string) => void;
   maxDriftText: string;
   setMaxDriftText: (text: string) => void;
+  maxSkewText: string;
+  setMaxSkewText: (text: string) => void;
   feesKnown: boolean;
   volumeShareValid: boolean;
   /** Candidates priced as trades, after the trade filters. */
@@ -43,6 +45,7 @@ export function useTradeScan(active: boolean, windowRows: ScanRow[]): TradeScanS
   const [minProfitText, setMinProfitText] = useState('');
   const [minUnitsText, setMinUnitsText] = useState(DEFAULT_MIN_UNITS_TEXT);
   const [maxDriftText, setMaxDriftText] = useState('');
+  const [maxSkewText, setMaxSkewText] = useState('');
 
   useEffect(() => {
     if (active && !requested) {
@@ -73,8 +76,9 @@ export function useTradeScan(active: boolean, windowRows: ScanRow[]): TradeScanS
       minProfitPerDay: parseIskMillions(minProfitText),
       minUnitsPerDay: parseFloor(minUnitsText),
       maxDriftPerDay: parsePercent(maxDriftText),
+      maxFlowSkew: parseFloor(maxSkewText),
     }),
-    [allRows, minMarginText, minProfitText, minUnitsText, maxDriftText],
+    [allRows, minMarginText, minProfitText, minUnitsText, maxDriftText, maxSkewText],
   );
 
   return {
@@ -93,6 +97,8 @@ export function useTradeScan(active: boolean, windowRows: ScanRow[]): TradeScanS
     setMinUnitsText,
     maxDriftText,
     setMaxDriftText,
+    maxSkewText,
+    setMaxSkewText,
     feesKnown: buyRates != null && sellRates != null,
     volumeShareValid: volumeShare != null,
     rows,

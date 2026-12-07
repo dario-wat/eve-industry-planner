@@ -13,12 +13,13 @@ import {
   TradeActivityRes,
   TradeActivityStationRes,
   TradeCompetitionSideRes,
+  TradeFlowDayRes,
 } from '@internal/shared';
 import { formatNumber, formatNumberScale, formatShare, formatSignedPercent } from 'common/format';
 import EChart from 'components/util/EChart';
 import { PanelLoading, sideColor, SideChip } from 'components/trade/tradeVisuals';
 import { formatHours, MIN_COVERED_HOURS, undercutCadence } from 'components/trade/competition';
-import { dailyOption, heatmapOption, tenureOption } from './activityChartOptions';
+import { dailyOption, flowOption, heatmapOption, tenureOption } from './activityChartOptions';
 import { RecentTable, StationsTable, TopChangesTable } from './ActivityTables';
 
 /** Competitor activity for one item, from the order book poll. */
@@ -65,6 +66,7 @@ export default function ActivityPanel({ typeId }: { typeId: number }) {
         unitsLabel="Units bought from them"
         days={data.days}
       />
+      <FlowCard days={data.flowDays} />
       <CompetitionCard
         side="buy"
         subtitle={`Buy orders a seller at ${sellStation} can fill`}
@@ -176,6 +178,77 @@ function SideCard(props: {
       </Box>
       <SectionLabel top>Per day</SectionLabel>
       <DailyChart days={props.days} side={props.side} />
+    </Box>
+  );
+}
+
+const FLOW_STAT_DAYS = 7;
+
+/** Units leaving each side's orders, from the trade ledger, across the whole width. */
+function FlowCard({ days }: { days: TradeFlowDayRes[] }) {
+  const theme = useTheme();
+  const option = useMemo(() => flowOption(theme, days), [theme, days]);
+  const today = new Date().toISOString().slice(0, 10);
+  const full = days.filter((day) => day.date < today).slice(-FLOW_STAT_DAYS);
+  const perDay = (pick: (day: TradeFlowDayRes) => number) =>
+    full.length === 0 ? 0 : full.reduce((total, day) => total + pick(day), 0) / full.length;
+  const buy = perDay((day) => day.buy.units);
+  const sell = perDay((day) => day.sell.units);
+  const unknown = perDay((day) => day.buy.unknownUnits + day.sell.unknownUnits);
+  const most = Math.max(buy, sell);
+  const least = Math.min(buy, sell);
+  return (
+    <Box sx={{ gridColumn: '1 / -1', minWidth: 0 }}>
+      <Card
+        title="Trade flow"
+        help={'Units leaving orders in Jita and Perimeter, per UTC day, from the order book poll: '
+          + 'partial fills plus vanished orders judged filled. The pale part of each bar is '
+          + 'vanished orders judged neither filled nor cancelled. Orders listed and filled '
+          + 'between two polls are never seen. Today is partial.'}
+      >
+        {days.length === 0
+          ? (
+            <Typography variant="body2" color="text.secondary">
+              No trade flow recorded yet.
+            </Typography>
+          )
+          : (
+            <>
+              <SectionLabel>{`Last ${full.length} full days, per day`}</SectionLabel>
+              <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
+                <Stat
+                  label="Sold into buy orders"
+                  help="How fast buy orders like yours fill"
+                  value={formatNumberScale(buy)}
+                  color={sideColor(theme, 'buy')}
+                />
+                <Stat
+                  label="Bought from sell orders"
+                  help="How fast sell orders like yours fill"
+                  value={formatNumberScale(sell)}
+                  color={sideColor(theme, 'sell')}
+                />
+                <Stat
+                  label="Skew"
+                  help={'The busier side over the slower one. A round trip only goes as fast as '
+                    + 'the slower side.'}
+                  value={most === 0 ? '—' : least === 0 ? 'one-sided' : `${formatNumber(most / least, 1)}×`}
+                  detail={most === 0 ? undefined : `${buy >= sell ? 'buy' : 'sell'} side busier`}
+                />
+                <Stat
+                  label="Not judged"
+                  help={'Units on vanished orders judged neither filled nor cancelled, as a share '
+                    + 'of everything seen leaving orders'}
+                  value={buy + sell + unknown === 0
+                    ? '—'
+                    : formatShare(unknown / (buy + sell + unknown))}
+                />
+              </Box>
+              <SectionLabel top>Per day</SectionLabel>
+              <EChart option={option} height={220} />
+            </>
+          )}
+      </Card>
     </Box>
   );
 }
