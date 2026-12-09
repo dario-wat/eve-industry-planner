@@ -139,7 +139,8 @@ export type TransactionsPageRes = {
     brokerFee: number;
     /**
      * Sales only: sale minus its fees minus the cost of the oldest earlier purchases (with their
-     * fees) in the same date range. Covers only the units matched to purchases; null when none.
+     * fees), from all history, not just the date range. Covers only the units matched to
+     * purchases; null when none.
      */
     profit: number | null;
     /** Sales only: units matched to earlier purchases; 0 for buys. */

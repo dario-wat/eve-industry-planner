@@ -13,7 +13,7 @@ export type ItemAggregate = {
   netQuantity: number;
   avgBuy: number | null;
   avgSell: number | null;
-  /** FIFO cost per sold unit that was matched to a purchase in the range. */
+  /** FIFO cost per sold unit that was matched to an earlier purchase. */
   avgCost: number | null;
   fees: number;
   heldValue: number | null;

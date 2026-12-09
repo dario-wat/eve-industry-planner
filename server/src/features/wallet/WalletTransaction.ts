@@ -38,7 +38,7 @@ export const walletTransactionModelDefine =
       location_id: DataTypes.BIGINT,
       quantity: DataTypes.BIGINT,
       type_id: DataTypes.BIGINT,
-      unit_price: DataTypes.BIGINT,
+      unit_price: DataTypes.DOUBLE,
     },
     {
       sequelize,

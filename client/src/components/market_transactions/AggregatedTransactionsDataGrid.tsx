@@ -59,8 +59,8 @@ const columns: GridColDef<ItemAggregate>[] = [
   numberColumn('avgSell', 'Avg sell', formatIsk, { description: 'Average sell price in this range' }),
   numberColumn('avgCost', 'Avg cost', formatIsk, {
     description:
-      'What the sold units cost per unit, with buy fees, from the oldest earlier purchases in '
-      + 'this range.',
+      'What the sold units cost per unit, with buy fees, from the oldest earlier purchases, '
+      + 'including ones before this range.',
   }),
   numberColumn('heldValue', 'Held value', formatIsk, {
     width: 95,
@@ -75,8 +75,9 @@ const columns: GridColDef<ItemAggregate>[] = [
     width: 100,
     signed: true,
     description:
-      'Sales minus fees and the cost of the oldest earlier purchases in this range. Units sold '
-      + 'without a purchase in the range are left out; empty when none were matched.',
+      'Sales minus fees and the cost of the oldest earlier purchases, including ones before this '
+      + 'range. Units sold without an earlier purchase (loot, built items) are left out; empty '
+      + 'when none were matched.',
   }),
   numberColumn('margin', 'Margin', formatShare, {
     width: 75,

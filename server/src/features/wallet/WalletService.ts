@@ -16,7 +16,7 @@ import {
   salesTaxes,
   TRADE_FEE_TYPES,
 } from './transactionFees';
-import { fifoSaleCosts } from './costBasis';
+import { CostTrade, fifoSaleCosts } from './costBasis';
 import { WalletJournalEntry } from './WalletJournalEntry';
 import { WalletTransaction } from './WalletTransaction';
 
@@ -52,13 +52,14 @@ export default class WalletService {
       return { transactions: [], fees: [] };
     }
     const dateWhere = dateRangeWhere(range);
-    const [transactions, journal, feesByMonth, tradedByMonth] = await Promise.all([
+    const [transactions, journal, feesByMonth, tradedByMonth, history] = await Promise.all([
       this.genTransactions(actorContext, dateWhere),
       WalletJournalEntry.findAll({
         where: { ...dateWhere, characterId: characterIds, ref_type: TRADE_FEE_TYPES },
       }),
       genMonthlyBrokerFees(characterIds),
       genMonthlyTraded(characterIds),
+      genTradeHistory(characterIds),
     ]);
     const brokerFee = brokerFeeRates(feesByMonth, tradedByMonth);
 
@@ -76,21 +77,17 @@ export default class WalletService {
     }));
     const taxes = salesTaxes(feeTrades, fees.filter(fee => fee.type === 'transaction_tax'));
     const brokerFees = feeTrades.map(brokerFee);
-    const saleCosts = fifoSaleCosts(transactions.map(([_, t], i) => ({
-      transactionId: t.transactionId,
-      typeId: t.typeId,
-      date: t.date,
-      isBuy: t.isBuy,
-      quantity: t.quantity,
-      unitPrice: t.unitPrice,
-      brokerFee: brokerFees[i],
+    // Over all history, not the range: stock bought before the range is sold in it.
+    const saleCosts = fifoSaleCosts(history.map((trade): CostTrade => ({
+      ...trade,
+      brokerFee: brokerFee({ ...trade, value: trade.quantity * trade.unitPrice }),
     })));
 
     return {
       transactions: transactions.map(([_characterId, t], i) => {
         const salesTax = taxes[i];
         const tradeBrokerFee = brokerFees[i];
-        const cost = saleCosts.get(t.transactionId);
+        const cost = saleCosts.get(Number(t.transactionId));
         const profit = cost === undefined || cost.quantity === 0
           ? null
           : cost.quantity / t.quantity * (feeTrades[i].value - salesTax - tradeBrokerFee)
@@ -176,6 +173,28 @@ async function genMonthlyTraded(characterIds: number[]): Promise<Map<string, num
     raw: true,
   }) as unknown as MonthlyTotalRow[];
   return new Map(rows.map(row => [monthKey(row.characterId, row.month), Number(row.total)]));
+}
+
+/** Every personal trade of the characters, lean, for cost basis. */
+async function genTradeHistory(
+  characterIds: number[],
+): Promise<(Omit<CostTrade, 'brokerFee'> & { characterId: number })[]> {
+  const rows = await WalletTransaction.findAll({
+    attributes: [
+      'transaction_id', 'characterId', 'type_id', 'date', 'is_buy', 'quantity', 'unit_price',
+    ],
+    where: { characterId: characterIds, is_personal: true },
+    raw: true,
+  });
+  return rows.map(row => ({
+    transactionId: Number(row.transaction_id),
+    characterId: Number(row.characterId),
+    typeId: Number(row.type_id),
+    date: row.date,
+    isBuy: Boolean(row.is_buy),
+    quantity: Number(row.quantity),
+    unitPrice: Number(row.unit_price),
+  }));
 }
 
 type MonthlyTotalRow = { characterId: number; month: string; total: string | number };
