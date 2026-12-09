@@ -16,7 +16,7 @@ import {
   salesTaxes,
   TRADE_FEE_TYPES,
 } from './transactionFees';
-import { CostTrade, fifoSaleCosts } from './costBasis';
+import { CostTrade, FifoResult, fifoMatch } from './costBasis';
 import { WalletJournalEntry } from './WalletJournalEntry';
 import { WalletTransaction } from './WalletTransaction';
 
@@ -52,14 +52,14 @@ export default class WalletService {
       return { transactions: [], fees: [] };
     }
     const dateWhere = dateRangeWhere(range);
-    const [transactions, journal, feesByMonth, tradedByMonth, history] = await Promise.all([
+    const [transactions, journal, feesByMonth, tradedByMonth, { saleCosts }] = await Promise.all([
       this.genTransactions(actorContext, dateWhere),
       WalletJournalEntry.findAll({
         where: { ...dateWhere, characterId: characterIds, ref_type: TRADE_FEE_TYPES },
       }),
       genMonthlyBrokerFees(characterIds),
       genMonthlyTraded(characterIds),
-      genTradeHistory(characterIds),
+      this.genFifo(characterIds),
     ]);
     const brokerFee = brokerFeeRates(feesByMonth, tradedByMonth);
 
@@ -77,11 +77,6 @@ export default class WalletService {
     }));
     const taxes = salesTaxes(feeTrades, fees.filter(fee => fee.type === 'transaction_tax'));
     const brokerFees = feeTrades.map(brokerFee);
-    // Over all history, not the range: stock bought before the range is sold in it.
-    const saleCosts = fifoSaleCosts(history.map((trade): CostTrade => ({
-      ...trade,
-      brokerFee: brokerFee({ ...trade, value: trade.quantity * trade.unitPrice }),
-    })));
 
     return {
       transactions: transactions.map(([_characterId, t], i) => {
@@ -103,6 +98,23 @@ export default class WalletService {
       }),
       fees: fees.map(({ date, type, amount }) => ({ date, type, amount })),
     };
+  }
+
+  /**
+   * Cost basis over every personal trade of the characters. Over all history, not a date range:
+   * stock bought before a range is sold in it, also across breaks in trading.
+   */
+  public async genFifo(characterIds: number[]): Promise<FifoResult> {
+    const [feesByMonth, tradedByMonth, history] = await Promise.all([
+      genMonthlyBrokerFees(characterIds),
+      genMonthlyTraded(characterIds),
+      genTradeHistory(characterIds),
+    ]);
+    const brokerFee = brokerFeeRates(feesByMonth, tradedByMonth);
+    return fifoMatch(history.map((trade): CostTrade => ({
+      ...trade,
+      brokerFee: brokerFee({ ...trade, value: trade.quantity * trade.unitPrice }),
+    })));
   }
 
   private async genTransactions(

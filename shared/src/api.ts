@@ -152,6 +152,40 @@ export type TransactionsPageRes = {
   fees: { date: string; amount: number; type: TradeFeeType }[];
 };
 
+/**
+ * One item with unsold purchases in the wallet record, across all history. Purchases count as
+ * sold oldest first, so the units really held are the newest of them.
+ */
+export type HoldingRes = {
+  typeId: number;
+  name: string;
+  categoryId: number | undefined;
+  /** Units bought and never sold, per the wallet record. */
+  unsold: number;
+  /** Units in personal assets plus open personal sell orders; null when not all could be read. */
+  held: number | null;
+  /** The newest unsold units, up to what is held (all unsold units when held is unknown). */
+  units: number;
+  /** What `units` cost, with buy fees. */
+  cost: number;
+  /** When the oldest of `units` was bought; null without units. */
+  oldestDate: string | null;
+  /** Cost of `units` by age: under 7 days, 7 to 30, 30 to 90, over 90. */
+  costByAge: [number, number, number, number];
+  /** Unsold units not found in assets or sell orders (used, contracted, lost), and their cost. */
+  missingUnits: number;
+  missingCost: number;
+  /** Best Jita 4-4 orders in the stored book; null without orders there. */
+  jitaBuy: number | null;
+  jitaSell: number | null;
+};
+
+export type HoldingsRes = {
+  holdings: HoldingRes[];
+  /** Characters whose assets or orders could not be read. `held` is null while any are listed. */
+  failedCharacters: string[];
+};
+
 export type MarketOrdersRes = {
   characterName: string;
   typeId: number;

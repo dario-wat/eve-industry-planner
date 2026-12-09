@@ -21,6 +21,7 @@ import { profitColor } from 'components/trade/tradeVisuals';
 import AllMarketTransactionsDataGrid from './AllMarketTransactionsDataGrid';
 import AggregatedTransactionsDataGrid from './AggregatedTransactionsDataGrid';
 import OverallTransactionCharts from './OverallTransactionCharts';
+import HoldingsPanel from './HoldingsPanel';
 import { daysAgo, QUICK_RANGES, useMarketTransactionsStore } from './marketTransactionsStore';
 import {
   aggregateByItem,
@@ -33,6 +34,7 @@ enum SelectedTab {
   TRANSACTIONS = 'TRANSACTIONS',
   AGGREGATED = 'AGGREGATED',
   OVERALL = 'OVERALL',
+  HOLDINGS = 'HOLDINGS',
 };
 
 export default function MarketTransactionsPage() {
@@ -144,34 +146,39 @@ export default function MarketTransactionsPage() {
         <Tab label="Aggregated" value={SelectedTab.AGGREGATED} />
         <Tab label="Transactions" value={SelectedTab.TRANSACTIONS} />
         <Tab label="Overall" value={SelectedTab.OVERALL} />
+        <Tab label="Holdings" value={SelectedTab.HOLDINGS} />
       </Tabs>
       <Box sx={{ height: 4, flexShrink: 0 }}>{loading && data && <LinearProgress />}</Box>
-      <WorkspaceFill>
-        {data
-          ? (
-            <>
-              {selectedTab === SelectedTab.AGGREGATED &&
-                <AggregatedTransactionsDataGrid items={items} />
-              }
-              {selectedTab === SelectedTab.TRANSACTIONS &&
-                <AllMarketTransactionsDataGrid transactions={transactions} />
-              }
-              {selectedTab === SelectedTab.OVERALL &&
-                <OverallTransactionCharts
-                  transactions={transactions}
-                  journalFees={data.fees}
-                  searching={search !== ''}
-                  startDate={startDate}
-                  endDate={endDate}
-                />
-              }
-            </>
-          )
-          : data === null
-            ? <Typography color="text.secondary">Log in to see transactions.</Typography>
-            : <WorkspaceSpinner />
-        }
-      </WorkspaceFill>
+      {selectedTab === SelectedTab.HOLDINGS
+        ? <HoldingsPanel search={search} />
+        : (
+          <WorkspaceFill>
+            {data
+              ? (
+                <>
+                  {selectedTab === SelectedTab.AGGREGATED &&
+                    <AggregatedTransactionsDataGrid items={items} />
+                  }
+                  {selectedTab === SelectedTab.TRANSACTIONS &&
+                    <AllMarketTransactionsDataGrid transactions={transactions} />
+                  }
+                  {selectedTab === SelectedTab.OVERALL &&
+                    <OverallTransactionCharts
+                      transactions={transactions}
+                      journalFees={data.fees}
+                      searching={search !== ''}
+                      startDate={startDate}
+                      endDate={endDate}
+                    />
+                  }
+                </>
+              )
+              : data === null
+                ? <Typography color="text.secondary">Log in to see transactions.</Typography>
+                : <WorkspaceSpinner />
+            }
+          </WorkspaceFill>
+        )}
     </WorkspacePage>
   );
 }
