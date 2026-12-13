@@ -8,6 +8,7 @@ import {
   type EsiRequestContext,
   type EsiRequestOptions,
 } from './request.js';
+import { withRetry } from './retry.js';
 import { TokenManager } from './tokenManager.js';
 import type {
   EsiAsset,
@@ -43,6 +44,11 @@ export interface EsiClientOptions {
   baseUrl?: string;
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch;
+  /**
+   * Waits before each retry of a 502/503/504 or network failure, ESI and SSO alike.
+   * Defaults to [1000, 4000]; [] turns retries off.
+   */
+  retryDelaysMs?: readonly number[];
 }
 
 export interface EsiGetAllOptions {
@@ -75,14 +81,15 @@ export class EsiClient {
     if (options.userAgent.trim() === '') {
       throw new EsiConfigError('EsiClient needs a non-empty userAgent');
     }
+    const doFetch = withRetry(options.fetch ?? fetch, options.retryDelaysMs);
     this.#context = {
       baseUrl: options.baseUrl ?? DEFAULT_ESI_BASE_URL,
       userAgent: options.userAgent,
-      fetch: options.fetch,
+      fetch: doFetch,
     };
     this.#auth = options.sso === undefined
       ? null
-      : new EsiAuth({ sso: options.sso, userAgent: options.userAgent, fetch: options.fetch });
+      : new EsiAuth({ sso: options.sso, userAgent: options.userAgent, fetch: doFetch });
     this.#tokenManager = this.#auth !== null && options.tokens !== undefined
       ? new TokenManager(this.#auth, options.tokens)
       : null;
