@@ -6,6 +6,7 @@ import {
   npcStandings,
   orderSlots,
   orderValues,
+  sellOrderBuyValue,
   tradeSkills,
 } from './characterTrading';
 
@@ -44,6 +45,20 @@ test('order values use the remaining volume and skip corporation orders', () => 
       order({ is_buy_order: true, is_corporation: true }),
     ]),
     { buy: 50, sell: 25 },
+  );
+});
+
+test('sell orders are valued at the top buy, without buy or corporation orders', () => {
+  const prices = new Map([[34, { buy: 4 }], [35, { buy: null }]]);
+  assert.equal(
+    sellOrderBuyValue([
+      order({ price: 10 }),
+      order({ type_id: 35 }),
+      order({ type_id: 36 }),
+      order({ is_buy_order: true }),
+      order({ is_corporation: true }),
+    ], prices),
+    20,
   );
 });
 

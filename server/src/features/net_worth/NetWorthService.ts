@@ -4,7 +4,8 @@ import { Service } from 'typedi';
 import ActorContext from '../../core/actor_context/ActorContext';
 import { EsiCharacter } from '../../core/esi/models/EsiCharacter';
 import CharacterContextService from '../character_context/CharacterContextService';
-import { orderValues } from '../character_context/characterTrading';
+import { orderValues, sellOrderBuyValue } from '../character_context/characterTrading';
+import JitaPriceService from '../market_order_book/JitaPriceService';
 import { NetWorthDaily } from './NetWorthDaily';
 import { WalletJournalEntry } from '../wallet/WalletJournalEntry';
 
@@ -22,6 +23,7 @@ export default class NetWorthService {
 
   constructor(
     private readonly characterContext: CharacterContextService,
+    private readonly jitaPrices: JitaPriceService,
   ) { }
 
   /** Characters one at a time, so the asset pages of several do not hit ESI at once. */
@@ -90,13 +92,14 @@ export default class NetWorthService {
       this.characterContext.genxForCharacter(character),
       this.characterContext.genxAssetValues(character.characterId),
     ]);
-    const orders = orderValues(context.orders);
+    const sellTypeIds = context.orders.filter((o) => !o.is_buy_order).map((o) => o.type_id);
+    const prices = await this.jitaPrices.genxBestPrices(sellTypeIds);
     return {
       day,
       character_id: character.characterId,
       wallet: context.walletBalance,
-      buy_orders: orders.buy,
-      sell_orders: orders.sell,
+      buy_orders: orderValues(context.orders).buy,
+      sell_orders: sellOrderBuyValue(context.orders, prices),
       assets_buy: assets.buy,
       assets_sell: assets.sell,
       recorded_at: recordedAt,

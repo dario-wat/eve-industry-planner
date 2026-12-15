@@ -68,6 +68,16 @@ export function orderValues(orders: readonly EsiMarketOrder[]): { buy: number; s
   return values;
 }
 
+/** The character's own sell orders at the Jita top buy price. Types without one count as 0. */
+export function sellOrderBuyValue(
+  orders: readonly EsiMarketOrder[],
+  prices: ReadonlyMap<number, { buy: number | null }>,
+): number {
+  return orders
+    .filter((order) => !order.is_buy_order && !order.is_corporation)
+    .reduce((sum, order) => sum + (prices.get(order.type_id)?.buy ?? 0) * order.volume_remain, 0);
+}
+
 /** Blueprint copies are skipped: their type's orders price the original. */
 export function assetValues(
   assets: readonly EsiAsset[],

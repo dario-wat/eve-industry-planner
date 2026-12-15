@@ -6,6 +6,7 @@ export class NetWorthDaily extends Model {
   declare character_id: number;
   declare wallet: number;
   declare buy_orders: number;
+  /** Remaining volume at the Jita top buy, like assets_buy, not at the orders' own price. */
   declare sell_orders: number;
   declare assets_buy: number;
   declare assets_sell: number;

@@ -96,14 +96,25 @@ export default function NetWorthPage() {
 }
 
 function buildDays(data: NetWorthHistoryRes): Day[] {
-  const byDay = new Map<string, { netWorth: number; inOut: number }>();
+  const rowsByDay = new Map<string, NetWorthHistoryRes['days']>();
   for (const row of data.days) {
-    const day = byDay.get(row.day) ?? { netWorth: 0, inOut: 0 };
-    day.netWorth += row.wallet + row.buyOrders + row.sellOrders + row.assetsBuy;
-    day.inOut += row.inOut;
-    byDay.set(row.day, day);
+    rowsByDay.set(row.day, [...(rowsByDay.get(row.day) ?? []), row]);
   }
-  const sorted = Array.from(byDay.entries()).sort(([a], [b]) => a.localeCompare(b));
+  // A character without a snapshot that day keeps their last one, so a failed snapshot is not
+  // a drop and rebound. Their transfers land in the next snapshot's inOut.
+  const latestByCharacter = new Map<number, number>();
+  const sorted = Array.from(rowsByDay.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, rows]): [string, { netWorth: number; inOut: number }] => {
+      for (const row of rows) {
+        latestByCharacter.set(
+          row.characterId,
+          row.wallet + row.buyOrders + row.sellOrders + row.assetsBuy,
+        );
+      }
+      const netWorth = Array.from(latestByCharacter.values()).reduce((sum, v) => sum + v, 0);
+      return [day, { netWorth, inOut: rows.reduce((sum, row) => sum + row.inOut, 0) }];
+    });
 
   const days: Day[] = [];
   sorted.forEach(([day, { netWorth, inOut }], i) => {
