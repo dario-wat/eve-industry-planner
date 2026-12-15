@@ -16,7 +16,6 @@
     "sync-market-history": "npm run shared-build && npm run ts-node -- ./server/src/scripts/syncMarketHistory.ts",
     "sync-region-market-orders": "npm run ts-node -- ./server/src/scripts/syncRegionMarketOrders.ts",
     "snapshot-net-worth": "npm run ts-node -- ./server/src/scripts/snapshotNetWorth.ts",
-    "backfill-net-worth-sell-orders": "npm run ts-node -- ./server/src/scripts/backfillNetWorthSellOrders.ts",
     "sync-wallets": "npm run ts-node -- ./server/src/scripts/syncWallets.ts",
     "reconcile-trade-daily": "npm run shared-build && npm run ts-node -- ./server/src/scripts/reconcileTradeDaily.ts",
     "load-sde": "npm run ts-node -- ./server/src/scripts/loadDataIntoMySqlScript.ts",
