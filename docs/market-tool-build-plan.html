@@ -155,12 +155,36 @@
 <div class="wrap">
 
 <h1>EVE market and trading tool — greenfield build plan</h1>
-<p class="lede">Thirty-nine proposed tools across seven layers for a station-trading-first market analysis and prediction application, ordered so each layer depends only on the ones above it. Game mechanics verified against CCP documentation and the EVE University wiki as of September 2026.</p>
+<p class="lede">Thirty-eight proposed tools across seven layers for a station-trading-first market analysis and prediction application, ordered so each layer depends only on the ones above it. Everything feeds one end product: a daily list of actions on your orders and stock. Game mechanics verified against CCP documentation and the EVE University wiki as of September 2026.</p>
 
 <div class="note">
   <h3>The decision that determines your ceiling</h3>
   <p>ESI gives you a live order book cached for five minutes, and a once-daily price summary. There is nothing in between, and the gap is permanent — you cannot backfill it later. If you poll the book and persist the <b>diff</b> between consecutive polls, you reconstruct order lifecycles, per-side traded volume, and competitor repricing behaviour, none of which any ESI-only tool can see. If you do not, you are permanently limited to restating what the in-game market window already shows.</p>
 </div>
+
+<h2>The end product: a daily action list</h2>
+<p>The app exists to answer one question each day: what should I do with my orders and my stock? The answer is a short list of actions, each with the price, quantity, cost and reason already worked out, ranked so the most valuable comes first. Every tool in the catalog either feeds this list, explains one of its entries, or checks afterwards whether it was right.</p>
+<table>
+  <thead><tr><th>Action</th><th>When</th><th>What the entry shows</th></tr></thead>
+  <tbody>
+    <tr><td>Reprice</td><td>An order that would earn more at a different price: outbid while the margin at the top still pays, too far behind to fill in its holding window, or on top with a wide gap behind it.</td><td>Current and new price, orders and units ahead after the change, the modify fee, and the margin and expected time to fill at the new price.</td></tr>
+    <tr><td>Cancel</td><td>An order that should not exist: the margin at the top price is gone, it cannot realistically fill, the item is falling and you already hold stock, or its capital earns more elsewhere.</td><td>The reason, the escrow or stock it frees, and the broker fee already lost (sunk either way).</td></tr>
+    <tr><td>New buy order</td><td>An item worth trading where you have no buy order, or too little open for its flow.</td><td>Price, quantity, escrow, expected time to fill and the margin against where the item actually sells.</td></tr>
+    <tr><td>List stock</td><td>Stock in a hangar with no sell order, or a held tranche whose price trigger was reached.</td><td>Price, quantity, place in the queue, broker fee, and margin against the FIFO cost.</td></tr>
+    <tr><td>Hold</td><td>Everything else. A deliberate dip-catching order far from the top is a hold, not a cancel.</td><td>Collapsed by default, with the reason, so you can see that the order was considered.</td></tr>
+  </tbody>
+</table>
+<p><b>One score ranks every action:</b> expected net ISK per day, per ISK of capital the action ties up or frees, after every fee. That is what lets a cancel compete with a new buy order for the same capital.</p>
+<p><b>Ship a first version from data the app already has</b>, before any prediction model:</p>
+<ul>
+  <li>Queue position: units ahead of the order at its price, from the stored book (range-aware on the buy side).</li>
+  <li>Flow: filled units per day on that side, from the trade ledger, Jita and Perimeter pooled.</li>
+  <li>Margin at the price you would move to: fee engine, Jita best ask or the recent sell fills for buys, FIFO cost for sells.</li>
+  <li>Competition: undercuts per day and drift from the competition meter, to judge how long a new price holds.</li>
+  <li>Trend: where today's price sits in its 30- and 90-day range from the history warehouse, so you don't restock a falling item or dump at the bottom of a cycle.</li>
+</ul>
+<p>Rough time to fill = units ahead / (a share of the side's daily flow). The fill-probability model and the cycle detector replace these heuristics later, one at a time, each judged by the scorecard.</p>
+<p class="dim">Why it matters, from Trading Lady's book on 15 Dec 2026: 211 open orders held 164B. Orders more than 5% from the best price held 55% of that ISK, most untouched for about 8 days, yet orders that far back produced only 6–7% of fills over the previous two weeks. Fills that did happen were at or near the top and at better prices than the market average. The gap is not pricing; it is knowing which orders need an action today.</p>
 
 <h2>Pipeline shape</h2>
 <p class="dim">Every tool below sits at one of these stages. The two highlighted stages do not exist in any ESI-only tool and are where the differentiation comes from.</p>
@@ -169,7 +193,7 @@
   <div class="stage key"><div class="n">02</div><div class="t">Diff and persist</div><div class="d">Store order lifecycles, not snapshots.</div></div>
   <div class="stage key"><div class="n">03</div><div class="t">Derive</div><div class="d">Quotes, depth, per-side volume, competition.</div></div>
   <div class="stage"><div class="n">04</div><div class="t">Score</div><div class="d">Fees, margins, fill probability, sizing.</div></div>
-  <div class="stage"><div class="n">05</div><div class="t">Act</div><div class="d">Scanners, alerts, worklist, P&amp;L.</div></div>
+  <div class="stage"><div class="n">05</div><div class="t">Act</div><div class="d">Daily action list, scanners, P&amp;L, scorecard.</div></div>
 </div>
 
 <h2>Ingest cadence and cost</h2>
@@ -276,8 +300,9 @@
     <tr><td>1</td><td>Substrate only</td><td>Book snapshotter and differ, history warehouse, SDE service. Quote series is deferred. Ship no UI. Every week you delay the differ is a week of history you can never recover.</td></tr>
     <tr><td>2</td><td>Fee engine and item page</td><td>Fee resolver, profitability calculator, depth-aware pricer, item deep-dive workbench. First genuinely useful screen, and it validates that the substrate is correct.</td></tr>
     <tr><td>3</td><td>Scanners</td><td>Liquidity classifier, station-trading scanner, competition meter, volume-balance screen, spike detector. By now you have enough stored history for these to be meaningful.</td></tr>
-    <tr><td>4</td><td>Workflow and P&amp;L</td><td>Order monitor, relist decision engine, FIFO cost basis, realized P&amp;L, daily worklist, weekly order review. This is where the tool starts saving you hours rather than just informing you.</td></tr>
-    <tr><td>5</td><td>Prediction and validation</td><td>Fill-probability model, margin persistence, backtester, scorecard. Needs several months of accumulated substrate to be worth anything at all.</td></tr>
+    <tr><td>4</td><td>Daily action list, first version</td><td>Order monitor with margin at the top of book, order decision engine on heuristics (queue position, side flow, fees, FIFO cost, 30/90-day range), batch order planner for new buys and stock to list, the daily action list itself, and scorecard logging from day one. This is the end product; everything after this phase improves its entries.</td></tr>
+    <tr><td>5</td><td>Capital and P&amp;L</td><td>Realized P&amp;L with broker fees attributed to orders, position sizer, slot and capital optimizer, exposure dashboard. These turn the list's per-action ranking into a budget: which actions fit today's capital and slots.</td></tr>
+    <tr><td>6</td><td>Prediction and validation</td><td>Fill-probability model, cycle detector, margin persistence, backtester. Each replaces one heuristic in the action list, and only once the scorecard shows it predicts better. Needs several months of accumulated substrate to be worth anything at all.</td></tr>
   </tbody>
 </table>
 
@@ -477,7 +502,8 @@ const LAYERS = [
     why: "This is the prediction that actually changes decisions, and it is the one nobody builds. Capital tied up in an order that will not fill for a week has a real opportunity cost that no margin figure captures. Converting margin into expected ISK per hour of deployed capital is the correct ranking metric, and it requires this model.",
     inputs: "Inferred trade ledger, competition meter, your order's price and queue depth.",
     output: "A fill-probability curve over time, and expected ISK per hour of capital.",
-    math: "Fit arrival intensity per side from the trade ledger, then model your fill as a queueing problem where orders ahead of you in price consume arriving flow first." },
+    math: "Fit arrival intensity per side from the trade ledger, then model your fill as a queueing problem where orders ahead of you in price consume arriving flow first. Until then the daily action list uses the crude form: units ahead divided by a share of the side's daily filled units.",
+    trap: "This model upgrades the daily action list; it does not gate it. Ship the crude estimate first, then switch only when the scorecard shows this model predicts fill times better." },
   { name: "Margin-persistence model", tier: "Advanced",
     one: "Backtest, per item, what fraction of days over the last 90 the round trip was actually profitable.",
     why: "A margin observed at one instant is a sample of one. An item profitable on 85 of the last 90 days is a business; one profitable on 12 of 90 is noise you happened to catch. This converts a point-in-time scan into a claim about reliability, and it is cheap to compute once you have the quote series.",
@@ -487,7 +513,8 @@ const LAYERS = [
     one: "Detect the recurring margin-compression cycle: wide spread attracts traders, competition compresses it, traders leave, spread widens again.",
     why: "This pattern is well documented in EVE trading practice and is visible in competition and spread data once you store both. Knowing where in the cycle an item sits tells you whether to enter now or wait.",
     inputs: "Spread history and competition history.",
-    output: "A current-phase label per item with the historical cycle period." },
+    output: "A current-phase label per item with the historical cycle period.",
+    trap: "Price cycles matter too, not only margin cycles. Some items spike every few weeks and decay back to a rising floor, and selling or restocking at the wrong point costs more than any undercut. The daily action list starts with a crude stand-in, where today's price sits in its 30- and 90-day range, until this detector exists." },
   { name: "Patch-note and event watchlist", tier: "Advanced",
     one: "Ingest patch notes and dev blogs, extract mentioned item and ship names, map them to type IDs, and alert on your watchlist.",
     why: "The most reliably profitable speculation in EVE comes from knowing a balance change before the market reprices. This is a genuine information edge available to a tool and unavailable to someone staring at the market window, and text-to-type-ID mapping is a solved problem once you have the SDE loaded.",
@@ -505,9 +532,9 @@ const LAYERS = [
     math: "Cap position at capture_rate × daily_volume × price. Fund with (n×p) × (1 + b×(2+r)) to cover both the buy-side broker fee and the eventual sell-side fee, plus a buffer for repricing.",
     trap: "Margin Trading no longer exists — it became Advanced Broker Relations in 2020 and buy orders now require 100% escrow. Any sizing model carried over from an older guide that assumes partial escrow will overcommit you badly." },
   { name: "Order-slot optimizer", tier: "Core",
-    one: "Treat slots as the scarce resource and solve for the allocation maximizing total ISK per day.",
-    why: "Once you are running near your slot cap, the relevant question stops being 'is this trade good' and becomes 'is this trade better than the worst trade currently occupying a slot'. That is a knapsack problem, and solving it explicitly is worth real money.",
-    inputs: "Ranked opportunities with expected ISK/day, current orders, slot cap.",
+    one: "Treat slots and capital as the scarce resources and solve for the allocation maximizing total ISK per day.",
+    why: "Once you are running near your slot cap or have most of your ISK in escrow and stock, the relevant question stops being 'is this trade good' and becomes 'is this trade better than the worst trade currently holding a slot or capital'. That is a knapsack problem, and solving it explicitly is worth real money. Its evictions are the daily action list's capital-driven cancels.",
+    inputs: "Ranked opportunities with expected ISK/day, current orders, slot cap, wallet balance, escrow and stock value.",
     output: "Suggested additions and evictions." },
   { name: "FIFO inventory and cost basis", tier: "Core", done: true,
     status: "Done. `fifoMatch` in `server/src/features/wallet/costBasis.ts` matches each sale to the oldest earlier purchases per item, pooled across the account's characters, over every stored personal wallet transaction (back to Sep 2022). There is no split at trading breaks, because stock was carried across them. A purchase's cost includes its share of broker fees. Sales with no earlier purchase (loot, built items) stay unmatched and out of profit. The Market Transactions page's Holdings tab (`/holdings`) compares the unsold purchases with what the logged-in characters hold now (personal assets plus open sell orders, live from ESI). Sales use up the oldest purchases first, so the held units take the cost of the newest. It shows, per item, held units, cost, average cost, value and unrealized P&L at the best Jita 4-4 sell price (before selling fees), the age of the oldest held unit and the share bought over 30 days ago, plus the units and cost of unsold purchases not found in assets or sell orders (used, contracted or lost). Those are left out of the held cost, but later sales of the item still match them first, so its profit can be off. Totals show cost by age bucket. Wallet unit prices are stored as DOUBLE since 8 Dec 2026; earlier rows were rounded to whole ISK.",
@@ -530,7 +557,7 @@ const LAYERS = [
     output: "Concentration breakdown and a stale-inventory list." }
 ]},
 { title: "6. Live trading workflow",
-  blurb: "Analysis finds trades; this layer is where the hours actually go. The goal is to compress the repetitive daily loop — check orders, spot undercuts, decide, reprice — into the smallest possible number of decisions, each pre-computed.",
+  blurb: "Analysis finds trades; this layer is where the hours actually go, and where the end product lives: the daily action list. The goal is to compress the repetitive daily loop — check orders, spot undercuts, decide, reprice, cancel, restock — into one ranked list of pre-computed actions.",
   tools: [
   { name: "Order monitor and undercut alerts", tier: "Core", wip: true,
     status: "In progress. Market Orders and the Item page's Your position show each open order as on top, outbid by how much (with the best price, where it sits and how many orders are ahead), or not trading at the sell station. Trading happens at the sell station from Settings: buy orders compete with every buy order sellers there can fill, including ranged Perimeter orders, and sell orders with the sell orders there. Your own orders are not competition. Comes from the 5-minute book poll. Still to do: alerts, and margin at the current top of book.",
@@ -538,27 +565,22 @@ const LAYERS = [
     why: "The most-used screen in any serious trading tool. The value is not the alert itself but attaching the economics to it, so 'you have been undercut' arrives together with what responding would cost and whether it is still worth it.",
     inputs: "Your character orders plus the live book.",
     output: "Per-order status with rank in book, distance from top, and margin at current top of book." },
-  { name: "Relist decision engine", tier: "Core",
-    one: "For each beaten order, recommend reprice, hold, cancel-and-recreate, or abandon — with the ISK behind each.",
-    why: "This is the automation that matters. The decision is genuinely non-obvious: repricing costs a recurring fee on full order value, recreating sometimes costs less than modifying, and sometimes the right move is to hold because the undercutter is one unit deep and will clear on its own. Pre-computing this turns an hour of judgement calls into a list you execute.",
-    inputs: "Relist cost model, depth-aware pricer, fill-probability model.",
-    output: "A recommended action per order with expected value and the reasoning shown.",
-    trap: "Orders can only be modified once every five minutes. The engine must track each order's cooldown, or it will recommend actions you cannot take." },
-  { name: "Daily worklist", tier: "Core",
-    one: "One ordered queue of today's actions, with in-game-pasteable strings.",
-    why: "Reduces the whole operation to working down a list. Generating multibuy strings and quickbar-importable item lists removes the retyping that makes the daily loop tedious, which is the actual reason people abandon station trading.",
-    inputs: "Relist decisions plus new opportunities plus expiring orders.",
-    output: "A prioritized action list with copy-paste payloads." },
-  { name: "Weekly order review", tier: "Core",
-    one: "A once-a-week pass over every open order and held stack, sorted so the few that need a decision come first.",
-    why: "Fits a relaxed style: orders are placed near the top, and an outbid order is left in place as a ladder rung instead of being chased daily. Nothing needs attention most days. Once a week the useful questions are which rungs will realistically never fill, which items have more buys open than can be sold, and which stock has sat too long. This screen answers those without a daily list to maintain.",
-    inputs: "Order monitor output, daily history and the inferred trade ledger (traded price range per side), FIFO cost basis and stock age, relist cost model.",
-    output: "Per order: distance from the best price, days since it last filled or was outbid, and the chance it fills within 30 days given where the item actually traded. Per item: open buy units plus stock against expected sales over the holding window, escrow and stock value tied up, and the age of the oldest lot. Flags: unlikely to fill within a month (reprice or cancel, with the modify fee shown), over-committed (stop adding buys), and aging stock (consider selling at break-even).",
-    trap: "A rung far from the top is not stale by itself: deep buy orders exist to catch dips. Judge it against the traded price range over recent weeks, not against today's best price." },
-  { name: "Batch order planner", tier: "Advanced",
-    one: "Propose a set of new buy orders across several items at once, and sell orders for stock on hand, with price and quantity for each.",
+  { name: "Order decision engine", tier: "Core",
+    one: "For every open order and every held stack, decide reprice, cancel, list or hold — with the ISK behind each.",
+    why: "This is the automation that matters, and it must cover every order, not only beaten ones. An order on top can still need a cancel (its margin is gone) or a reprice (a wide gap behind it means you are overpaying). An outbid order can be worth holding because the undercutter is one unit deep and will clear on its own. A rung far from the top may never fill, or the item has more buys open than it can sell, or stock has sat too long. Repricing costs a recurring fee on full order value and recreating sometimes costs less than modifying. Pre-computing all of this turns an hour of judgement calls into the daily action list.",
+    inputs: "First version: order monitor (queue position), trade ledger (side flow), fee engine and relist cost model, competition meter, FIFO cost basis and stock age, and the 30- and 90-day price range. Later: depth-aware pricer, fill-probability model, cycle detector.",
+    output: "One decision per order and per held stack, with the new price where there is one, the fee, expected margin and time to fill, the ISK freed or committed, and the reason. Flags carried over from the old weekly review: unlikely to fill within its holding window, over-committed (more buys open than the item sells), aging stock (consider selling at break-even).",
+    trap: "Two gotchas. Orders can only be modified once every five minutes, so track each order's cooldown or you recommend actions that cannot be taken. And a rung far from the top is not stale by itself: deep buy orders exist to catch dips. Judge it against the traded price range over recent weeks, and label deliberate dip-catchers as holds instead of cancelling them." },
+  { name: "Daily action list", tier: "Core",
+    one: "The end product: one ranked list of today's reprices, cancels, new buy orders and listings, with in-game-pasteable strings.",
+    why: "Reduces the whole operation to working down a list. Every entry carries its price, quantity, fee and reason, so nothing needs to be looked up in game. Generating multibuy strings and quickbar-importable item lists removes the retyping that makes the daily loop tedious, which is the actual reason people abandon station trading.",
+    inputs: "Order decision engine, new buy orders and listings from the batch order planner, expiring orders, wallet balance and slot count.",
+    output: "Actions ranked by expected net ISK per day per ISK of capital, holds collapsed at the bottom, totals for escrow committed and freed and fees paid. Each day's list is saved for the recommendation scorecard.",
+    trap: "Capital and slots are shared: a list of individually good actions can over-commit both. Apply the budget after ranking, and show which actions it pushed out." },
+  { name: "Batch order planner", tier: "Core",
+    one: "Propose a set of new buy orders across several items at once, and sell orders for stock on hand, with price and quantity for each. These are the action list's New buy order and List stock entries.",
     why: "Replaces sizing each order by feel with a list made from per-side traded volume, recent price range, open orders and capital. The game cannot place several market orders in one action (multibuy only takes existing orders), so the output is a list to enter quickly, not an automated submission.",
-    inputs: "Station-trading scanner, position sizer, fill-probability model, current orders and assets.",
+    inputs: "Station-trading scanner, FIFO holdings and assets (stock without a sell order), current orders, position sizer. The fill-probability model refines it later.",
     output: "A list of orders (item, side, price, quantity, expected time to fill), with the total escrow and broker fees." },
   { name: "Order layering planner", tier: "Advanced",
     one: "Split a position across k orders so you always hold one off cooldown.",
@@ -576,11 +598,11 @@ const LAYERS = [
     inputs: "The order-lifecycle table over a historical window.",
     output: "Simulated P&L, fill rates, and capital utilization per strategy configuration.",
     trap: "Your simulated orders would have changed competitor behavior, and a non-adversarial simulator will not capture that. Backtested returns are an optimistic ceiling, not a forecast — treat them as ranking tools between strategies rather than as absolute predictions." },
-  { name: "Recommendation scorecard", tier: "Advanced",
-    one: "Record every scan recommendation, then reconcile it against what your wallet actually did.",
-    why: "Closes the loop, and is the highest-leverage thing you can build for long-run quality. It answers the question that actually matters — is this tool making me money — and turns filter thresholds from guesses into tuned parameters.",
-    inputs: "Logged recommendations plus realized P&L.",
-    output: "Hit rate, realized versus predicted margin, and per-filter contribution." },
+  { name: "Recommendation scorecard", tier: "Core",
+    one: "Record every daily action and scan recommendation, then reconcile it against what your wallet and the book actually did.",
+    why: "Closes the loop, and is the highest-leverage thing you can build for long-run quality. It answers the question that actually matters — is this tool making me money — and turns filter thresholds from guesses into tuned parameters. Start logging with the first version of the daily action list: whether each action was taken, whether the order then filled and how fast, and at what margin. Without that record, the heuristics can never be tuned or replaced with evidence.",
+    inputs: "Saved daily action lists, scan recommendations, order monitor history, realized P&L.",
+    output: "Per action type: share taken, fill rate and time to fill against the estimate, realized versus predicted margin, and per-filter contribution." },
   { name: "Item deep-dive workbench", tier: "Core", wip: true,
     status: "In progress. The Item page (`/market_history?typeId=…&tab=trade|activity|history`) has a History tab with the daily history charts, and a Trade tab with the trade calculator and an order book section for the sell station, where the trading happens: every buy order a seller there can fill (including ranged orders placed in Perimeter), and its sell orders, each with a depth chart (prices within 25% of the best) and a table of every order with running total, where it was placed, range and minimum volume. It also has a Your position section: the selected characters' open orders for the item, and their transactions with bought/sold units, average price and ISK over the last 30 days. Item names on Market Orders and Market Transactions link to the page. An Activity tab (`tab=activity`) shows reprices (and by how many orders), new orders and units traded per side over the last 24 hours, daily reprices and new orders for 30 UTC days, a per-station breakdown for the last 24 hours, and the latest reprices and new orders with yours highlighted, and a Trade flow card with each side's daily units from the trade ledger. The Activity tab also has the competition meter for each side: undercut interval, drift per day, repricers, typical undercut step, a weekday by hour heatmap of undercuts and a time-on-top chart, with the latest top-of-book changes. It reads `derived_market_order_event`, indexed by type and time. The sell side counts only the sell station; the buy side counts buy orders anywhere in the stored book, because events do not record an order's range. Still to do: spread over time from the quote series, and realized P&L, which needs FIFO cost basis.",
     one: "One page with everything known about a single item, reachable from every table in the app.",
