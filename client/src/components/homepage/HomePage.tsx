@@ -7,6 +7,7 @@ import ScienceIcon from '@mui/icons-material/Science';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import TakeoutDiningIcon from '@mui/icons-material/TakeoutDining';
 import LocalGroceryStoreIcon from '@mui/icons-material/LocalGroceryStore';
+import PlaylistAddCheckIcon from '@mui/icons-material/PlaylistAddCheck';
 import StorefrontIcon from '@mui/icons-material/Storefront';
 import SleddingIcon from '@mui/icons-material/Sledding';
 import SettingsIcon from '@mui/icons-material/Settings';
@@ -24,6 +25,7 @@ import { UserContext } from 'contexts/UserContext';
 import EveLoginButton from './EveLoginButton';
 import { useColorMode } from 'theme/ColorModeProvider';
 import MarketTransactionsPage from 'components/market_transactions/MarketTransactionsPage';
+import DailyActionsPage from 'components/daily_actions/DailyActionsPage';
 import MarketOrdersPage from 'components/market_orders/MarketOrdersPage';
 import { Route, Routes } from 'react-router-dom';
 import MarketComparisonPage from 'components/market_comparison/MarketComparisonPage';
@@ -88,6 +90,12 @@ export default function HomePage() {
       label: 'Market Orders',
       icon: <StorefrontIcon />,
       component: MarketOrdersPage,
+    },
+    {
+      path: '/daily_actions',
+      label: 'Daily Actions',
+      icon: <PlaylistAddCheckIcon />,
+      component: DailyActionsPage,
     },
     {
       path: '/net_worth',

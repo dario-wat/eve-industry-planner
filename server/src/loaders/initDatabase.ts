@@ -35,6 +35,7 @@ import { marketQuoteModelDefine } from '../features/market_order_book/MarketQuot
 import { marketTopChangeModelDefine } from '../features/market_order_book/MarketTopChange';
 import { tradeSettingsModelDefine } from '../features/trade_settings/TradeSettings';
 import { tradeSettingsAssocsDefine } from '../features/trade_settings/TradeSettingsAssocs';
+import { dailyActionModelDefine } from '../features/daily_actions/DailyAction';
 import { jobRunModelDefine } from '../core/job/JobRun';
 import { netWorthDailyModelDefine } from '../features/net_worth/NetWorthDaily';
 
@@ -99,6 +100,7 @@ export function initDatabase(): void {
   jobRunModelDefine(sequelize);
   tradeSettingsModelDefine(sequelize);
   netWorthDailyModelDefine(sequelize);
+  dailyActionModelDefine(sequelize);
 
   // Esi
   esiAccountModelDefine(sequelize);

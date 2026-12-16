@@ -25,12 +25,11 @@ import {
   repriceOption,
   TradeBookOrderRes,
 } from '@internal/shared';
-import { EsiCharacter } from '../../core/esi/models/EsiCharacter';
 import CharacterContextService from '../character_context/CharacterContextService';
 import { Trader } from '../character_context/characterTrading';
 import FeeResolverService from '../fees/FeeResolverService';
 import LocationNameService from '../../core/query/LocationNameService';
-import { genStoredBook } from '../market_order_book/storedBook';
+import { bookOrderFromEsi, genStoredBook } from '../market_order_book/storedBook';
 import TradeSettingsService from '../trade_settings/TradeSettingsService';
 
 @Service()
@@ -60,7 +59,7 @@ export default class MarketOrdersService {
         actorContext,
         orders.map(([_, o]) => o.location_id)
       ),
-      this.genTraders(orders.map(([character]) => character)),
+      this.characterContextService.genTraders(orders.map(([character]) => character)),
       this.genStandings(actorContext, orders.map(([_, o]) => o)),
     ]);
 
@@ -134,33 +133,10 @@ export default class MarketOrdersService {
 
   /** Orders outside the stored book, e.g. at a station it does not cover. */
   private asBookOrder(order: EsiMarketOrder): TradeBookOrderRes {
-    return {
-      orderId: order.order_id,
-      typeId: order.type_id,
-      locationId: order.location_id,
-      systemId: order.system_id ?? this.stationService.knownSystemId(order.location_id) ?? 0,
-      isBuy: order.is_buy_order ?? false,
-      price: order.price,
-      volumeRemain: order.volume_remain,
-      minVolume: order.min_volume ?? 1,
-      range: order.range,
-      issued: order.issued,
-    };
-  }
-
-  /** Null for a character whose skills or standings could not be read. */
-  private async genTraders(characters: EsiCharacter[]): Promise<Map<number, Trader | null>> {
-    const unique = chain(characters).uniq(false, (character) => character.characterId).value();
-    const entries = await Promise.all(unique.map(async (character) => {
-      try {
-        const trader = await this.characterContextService.genxTrader(character.characterId);
-        return [character.characterId, trader] as const;
-      } catch (error) {
-        console.error(`Trader failed for ${character.characterId}`, error);
-        return [character.characterId, null] as const;
-      }
-    }));
-    return new Map(entries);
+    return bookOrderFromEsi(
+      order,
+      order.system_id ?? this.stationService.knownSystemId(order.location_id) ?? 0,
+    );
   }
 
   private repriceFees(

@@ -16,6 +16,11 @@ import {
 
 /** Full days only, so the result changes at most a few times a day. */
 const FLOW_CACHE_MS = 10 * 60_000;
+const RECENT_PRICE_DAYS = 3;
+/** Fewer trades than this say little about the price. */
+const MIN_RECENT_TRADES = 5;
+/** A trade further below the day's average is a wide-range order filled in some remote system. */
+const MIN_SHARE_OF_AVERAGE = 0.8;
 
 @Service()
 export default class TradeFlowService {
@@ -56,6 +61,72 @@ export default class TradeFlowService {
       },
     );
     return windowFlows(rows, windows);
+  }
+
+  /**
+   * Average price paid to sell orders over the last 3 full UTC days and today, keyed by type.
+   * Types with too few trades are left out.
+   */
+  public async genRecentSellPrices(typeIds: readonly number[]): Promise<Map<number, number>> {
+    if (typeIds.length === 0) {
+      return new Map();
+    }
+    const rows = await this.genSelect<{ type_id: number; price: number | null }>(
+      `SELECT type_id,
+        SUM(COALESCE(traded_isk, 0) + COALESCE(filled_isk, 0))
+          / SUM(COALESCE(traded_volume, 0) + COALESCE(filled_volume, 0)) AS price
+      FROM ${MarketTradeDaily.tableName}
+      WHERE NOT is_buy AND day >= :from AND type_id IN (:typeIds)
+      GROUP BY type_id
+      HAVING SUM(COALESCE(fill_count, 0) + COALESCE(filled_count, 0)) >= :minTrades`,
+      {
+        from: windowStart(RECENT_PRICE_DAYS, utcDayStart(new Date()).getTime()),
+        typeIds,
+        minTrades: MIN_RECENT_TRADES,
+      },
+    );
+    return new Map(rows.flatMap((row): [number, number][] =>
+      (row.price === null ? [] : [[Number(row.type_id), Number(row.price)]])));
+  }
+
+  /**
+   * Lowest price paid by a buy order and most units sold into buy orders in one day, over the last
+   * `days` full UTC days and today, keyed by type. ESI's daily low misses some of these trades.
+   */
+  public async genRecentBuys(
+    typeIds: readonly number[],
+    days: number,
+  ): Promise<Map<number, { low: number | null; bestDay: number }>> {
+    if (typeIds.length === 0) {
+      return new Map();
+    }
+    const rows = await this.genSelect<{
+      type_id: number;
+      low: number | null;
+      best_day: number | string;
+    }>(
+      `SELECT type_id,
+        MIN(CASE WHEN min_price >= :minShare * isk / units THEN min_price END) AS low,
+        MAX(units) AS best_day
+      FROM (
+        SELECT type_id, min_price,
+          COALESCE(traded_volume, 0) + filled_volume AS units,
+          COALESCE(traded_isk, 0) + filled_isk AS isk
+        FROM ${MarketTradeDaily.tableName}
+        WHERE is_buy AND day >= :from AND type_id IN (:typeIds)
+      ) AS days
+      WHERE units > 0
+      GROUP BY type_id`,
+      {
+        from: windowStart(days, utcDayStart(new Date()).getTime()),
+        typeIds,
+        minShare: MIN_SHARE_OF_AVERAGE,
+      },
+    );
+    return new Map(rows.map((row) => [
+      Number(row.type_id),
+      { low: row.low === null ? null : Number(row.low), bestDay: Number(row.best_day) },
+    ]));
   }
 
   /** Each of `dates` from the ledger's first day on. */

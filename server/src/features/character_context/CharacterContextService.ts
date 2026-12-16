@@ -5,6 +5,7 @@ import {
 } from '@internal/shared';
 import type { EsiMarketOrder } from 'eve-esi';
 import { Service } from 'typedi';
+import { chain } from 'underscore';
 import ActorContext from '../../core/actor_context/ActorContext';
 import EsiQueryService from '../../core/esi/EsiQueryService';
 import { EsiCharacter } from '../../core/esi/models/EsiCharacter';
@@ -56,6 +57,20 @@ export default class CharacterContextService {
       this.esiQuery.genxStandings(characterId),
     ]);
     return { skills: tradeSkills(skills), standings: npcStandings(standings) };
+  }
+
+  /** Null for a character whose skills or standings could not be read. */
+  public async genTraders(characters: EsiCharacter[]): Promise<Map<number, Trader | null>> {
+    const unique = chain(characters).uniq(false, (character) => character.characterId).value();
+    const entries = await Promise.all(unique.map(async ({ characterId }) => {
+      try {
+        return [characterId, await this.genxTrader(characterId)] as const;
+      } catch (error) {
+        console.error(`Trader failed for ${characterId}`, error);
+        return [characterId, null] as const;
+      }
+    }));
+    return new Map(entries);
   }
 
   public async genxForCharacter(character: EsiCharacter): Promise<CharacterContext> {

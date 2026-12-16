@@ -20,6 +20,7 @@ import NetWorthController from '../features/net_worth/NetWorthController';
 import MarketHistoryController from '../features/market_history/MarketHistoryController';
 import TradeController from '../features/trade/TradeController';
 import TradeSettingsController from '../features/trade_settings/TradeSettingsController';
+import DailyActionsController from '../features/daily_actions/DailyActionsController';
 import JobRunController from '../features/job_runs/JobRunController';
 
 const LOGGED_OUT_CONTROLLERS: Constructable<Controller>[] = [
@@ -43,6 +44,7 @@ const LOGGED_IN_CONTROLLERS: Constructable<Controller>[] = [
   NetWorthController,
   TradeController,
   TradeSettingsController,
+  DailyActionsController,
   JobRunController,
 ];
 

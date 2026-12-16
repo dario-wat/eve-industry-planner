@@ -1,0 +1,10 @@
+[Unit]
+Description=Save the day's order actions per account (after the 12:30 reconcile and wallet sync)
+
+[Timer]
+OnCalendar=*-*-* 12:45:00 UTC
+Persistent=true
+Unit=eip-job@daily-actions.service
+
+[Install]
+WantedBy=timers.target

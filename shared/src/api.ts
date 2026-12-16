@@ -577,3 +577,100 @@ export type JobsRes = {
   /** Newest first. */
   runs: JobRunRes[];
 }[];
+
+export type OrderAction = 'reprice' | 'cancel' | 'hold';
+
+export type OrderActionReason =
+  // Reprice
+  | 'outbid'
+  | 'gap_behind'
+  | 'better_below_top'
+  // Cancel
+  | 'loses_money'
+  | 'falling_with_stock'
+  | 'margin_gone'
+  | 'out_of_reach'
+  | 'queue_too_long'
+  | 'smaller_duplicate'
+  // Hold
+  | 'on_top'
+  | 'fills_in_time'
+  | 'near_top'
+  | 'dip_catcher'
+  | 'higher_tranche'
+  | 'below_cost'
+  | 'not_worth_repricing'
+  | 'not_at_sell_station'
+  | 'missing_data';
+
+export type OrderActionFlag =
+  | 'unlikely_to_fill'
+  | 'over_committed'
+  | 'aging_stock'
+  | 'price_spiked'
+  | 'nearly_filled';
+
+/** What an order is expected to do at one price. */
+export type OrderOutlookRes = {
+  price: number;
+  /** Units a trade fills before this order, your own better-priced orders included. */
+  unitsAhead: number;
+  /** Null when nothing traded on this side. */
+  daysToFill: number | null;
+  /** Days until the ISK is back: to fill, and for a buy also to resell. */
+  cycleDays: number | null;
+  /** Profit on the remaining units after every fee still to pay. Null when the cost is unknown. */
+  profit: number | null;
+  /** Profit over sell value. */
+  margin: number | null;
+};
+
+export type OrderDecisionRes = {
+  action: OrderAction;
+  reason: OrderActionReason;
+  flags: OrderActionFlag[];
+  /** Null when the order does not trade at the sell station. */
+  current: OrderOutlookRes | null;
+  /** At the price to move to. Null unless the action is a reprice. */
+  target: OrderOutlookRes | null;
+  /** The cheaper of modifying and replacing. Null unless the action is a reprice. */
+  fee: number | null;
+  /** Cancel and place a new order, because it costs less than modifying. */
+  replace: boolean;
+  /** Best competing price, or null without competition. */
+  bestPrice: number | null;
+  /** ISK in the order: escrow for a buy, cost of the stock for a sell (order value if unknown). */
+  capital: number;
+  /**
+   * Expected ISK gained by taking the action: the change in profit, plus what the capital earns
+   * elsewhere in the time saved. What actions are ranked by. Null when the profit is unknown.
+   */
+  gain: number | null;
+};
+
+export type DailyActionRes = OrderDecisionRes & {
+  orderId: number;
+  characterId: number;
+  characterName: string;
+  typeId: number;
+  name: string;
+  categoryId: number | undefined;
+  isBuy: boolean;
+  locationName: string | null;
+  price: number;
+  volumeRemain: number;
+  /** When the order can be modified again; null when it already can. */
+  cooldownUntil: string | null;
+  /** Where the price now sits among the window's daily averages: 0 = lowest, 1 = highest. */
+  range30: number | null;
+  range90: number | null;
+};
+
+export type DailyActionsRes = {
+  /** When the order book was last polled. */
+  observedAt: string | null;
+  /** Reprices and cancels first, most ISK gained first, then holds. */
+  actions: DailyActionRes[];
+  /** Characters whose orders or assets could not be read, so the list may be incomplete. */
+  failedCharacters: string[];
+};

@@ -1,4 +1,5 @@
 import { Op } from 'sequelize';
+import type { EsiMarketOrder } from 'eve-esi';
 import { TradeBookOrderRes } from '@internal/shared';
 import { MarketOrderOpen } from './MarketOrderOpen';
 
@@ -31,6 +32,22 @@ export async function genStoredBook(typeIds: number[]): Promise<StoredBook> {
       range: row.range,
       issued: new Date(row.issued).toISOString(),
     })),
+  };
+}
+
+/** A live ESI order in the stored book's form, e.g. one at a station the book does not cover. */
+export function bookOrderFromEsi(order: EsiMarketOrder, systemId: number): TradeBookOrderRes {
+  return {
+    orderId: order.order_id,
+    typeId: order.type_id,
+    locationId: order.location_id,
+    systemId,
+    isBuy: order.is_buy_order ?? false,
+    price: order.price,
+    volumeRemain: order.volume_remain,
+    minVolume: order.min_volume ?? 1,
+    range: order.range,
+    issued: new Date(order.issued).toISOString(),
   };
 }
 
