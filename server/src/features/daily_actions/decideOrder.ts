@@ -22,6 +22,8 @@ const MIN_MARGIN = 0.01;
 const NEAR_TOP = 0.02;
 /** A buy order further from the best price than this is there on purpose, to catch a dip. */
 const FAR_FROM_TOP = 0.05;
+/** Waiting deep in the book only pays with a margin well above an ordinary trade's. */
+const MIN_DIP_MARGIN = 0.1;
 /** ISK a reprice has to gain to be worth the clicks. */
 const MIN_GAIN = 1_000_000;
 /** It also has to raise expected profit per day by this much. */
@@ -32,7 +34,6 @@ const MAX_WAIT_DAYS = 30;
 export const DEFAULT_RETURN_PER_DAY = 0.005;
 /** A buy with this share or less of its units left, and less ISK than this, barely matters. */
 const NEARLY_FILLED = { share: 0.25, capital: 100_000_000 };
-const FALLING = -0.1;
 /** Selling this far above the usual daily high, the price may well fall back. */
 const SPIKE = 1.25;
 /**
@@ -46,6 +47,14 @@ const FLOW_AT_PREMIUM: readonly (readonly [premium: number, share: number])[] = 
   [1.2, 0.6],
   [1.375, 0.42],
   [1.6, 0.05],
+];
+/**
+ * Median fall of the sell price in the 14 days after a 7-day rise of at least this much. Measured
+ * on candidates in The Forge, Oct 2025 to Dec 2026. Falls did not carry on, so they do not count.
+ */
+const FALL_AFTER_RISE: readonly (readonly [rise: number, fall: number])[] = [
+  [0.1, 0.07],
+  [0.05, 0.025],
 ];
 const AGING_STOCK_DAYS = 30;
 /** Open buys plus stock should sell within this many days. */
@@ -86,8 +95,8 @@ export type DecisionInput = {
   bestBuyDay: number;
   /** Median daily high of the last 30 days. */
   usualHigh: number | null;
-  /** The last 30 days' median price against the 30 days before. */
-  priceChange30: number | null;
+  /** The last 7 days' median price against the 7 days before. */
+  priceChange7: number | null;
 };
 
 /**
@@ -141,6 +150,26 @@ export function decideOrder(input: DecisionInput, returnPerDay: number): OrderDe
     };
   };
 
+  const lowerToDip = (): OrderDecisionRes | null => {
+    const newPrice = dipPrice(input, current);
+    if (newPrice === null || input.low30 === null || input.low30 > newPrice
+      || unitsAhead(input, newPrice, null) > input.bestBuyDay) {
+      return null;
+    }
+    const option = repriceOption(input.rates!, price * volumeRemain, newPrice * volumeRemain);
+    const fee = Math.min(option.modifyFee, option.replaceFee);
+    const target = outlook(input, newPrice, unitsAhead(input, newPrice, null), fee);
+    // Compared with cancelling, so as in cancelGain the profit at the old price does not count.
+    const gain = expectedProfit(target)!;
+    return gain < MIN_GAIN ? null : {
+      ...decide('reprice', 'lower_to_dip'),
+      target,
+      fee,
+      replace: option.cheaper === 'replace',
+      gain,
+    };
+  };
+
   const ahead = competing.filter((other) => fillsBefore(isBuy, other, price, input.issued));
   if (ahead.length === 0) {
     const newPrice = input.isLead ? priceBehindGap(input) : null;
@@ -150,13 +179,8 @@ export function decideOrder(input: DecisionInput, returnPerDay: number): OrderDe
     }
   }
 
-  if (isBuy) {
-    if (current.profit! <= 0) {
-      return decide('cancel', 'loses_money');
-    }
-    if ((input.priceChange30 ?? 0) <= FALLING && input.heldUnits > 0) {
-      return decide('cancel', 'falling_with_stock');
-    }
+  if (isBuy && current.profit! <= 0) {
+    return decide('cancel', 'loses_money');
   }
   if (ahead.length === 0) {
     return decide('hold', 'on_top');
@@ -164,42 +188,55 @@ export function decideOrder(input: DecisionInput, returnPerDay: number): OrderDe
 
   const distance = Math.abs(ahead[0].price - price) / ahead[0].price;
   const tradedHere = isBuy && input.low30 !== null && input.low30 <= price;
-  const catchesDips = tradedHere && current.unitsAhead <= input.bestBuyDay;
+  const queueClears = current.unitsAhead <= input.bestBuyDay;
+  const catchesDips = tradedHere && queueClears
+    && current.margin !== null && current.margin >= MIN_DIP_MARGIN;
   const topPrice = isBuy ? priceAbove(ahead[0].price) : priceBelow(ahead[0].price);
   // With other orders to catch the dips, the lead is free to follow the top.
   const staysDeep = catchesDips && distance > FAR_FROM_TOP && input.own.length === 0;
   const chasesTop = input.isLead && !staysDeep;
   const toTop = chasesTop ? reprice('outbid', topPrice) : null;
-  if (toTop !== null) {
-    return toTop;
-  }
   const top = outlook(input, topPrice, unitsAhead(input, topPrice, null), 0);
   const topPays = top.margin !== null && top.margin >= MIN_MARGIN;
-  if (isBuy && chasesTop && !topPays) {
-    const best = pricesBelowTop(input)
+  const fillsInTime = current.daysToFill !== null
+    && current.daysToFill <= HOLDING_DAYS[isBuy ? 'buy' : 'sell'];
+  // An order that fills in time and gains too little at the top is not worth a small move.
+  const leaveAlone = fillsInTime && topPays && toTop === null;
+  const belowTop = chasesTop && !leaveAlone
+    ? pricesBelowTop(input)
       .map((newPrice) => reprice('better_below_top', newPrice))
-      .filter((option): option is OrderDecisionRes => option !== null
+      .filter((option) => option !== null
         && option.target!.daysToFill !== null
-        && option.target!.daysToFill <= HOLDING_DAYS.buy)
-      .sort((a, b) => b.gain! - a.gain!)[0];
-    if (best !== undefined) {
-      return best;
-    }
+        && option.target!.daysToFill <= HOLDING_DAYS[isBuy ? 'buy' : 'sell'])
+    : [];
+  const best = [toTop, ...belowTop]
+    .filter((option): option is OrderDecisionRes => option !== null)
+    .sort((a, b) => b.gain! - a.gain!)[0];
+  if (best !== undefined) {
+    return best;
   }
-  if (current.daysToFill !== null && current.daysToFill <= HOLDING_DAYS[isBuy ? 'buy' : 'sell']) {
+  if (fillsInTime) {
     return decide('hold', 'fills_in_time');
   }
   if (isBuy) {
     if (catchesDips) {
       return decide('hold', 'dip_catcher');
     }
-    if (input.isLead && !topPays) {
-      return decide('cancel', 'margin_gone');
-    }
-    if (distance <= NEAR_TOP) {
+    const marginGone = input.isLead && !topPays;
+    if (!marginGone && distance <= NEAR_TOP) {
       return decide('hold', 'near_top');
     }
-    return decide('cancel', tradedHere ? 'queue_too_long' : 'out_of_reach');
+    const lowered = lowerToDip();
+    if (lowered !== null) {
+      return lowered;
+    }
+    if (marginGone) {
+      return decide('cancel', 'margin_gone');
+    }
+    if (!tradedHere) {
+      return decide('cancel', 'out_of_reach');
+    }
+    return decide('cancel', queueClears ? 'thin_dip' : 'queue_too_long');
   }
   if (!input.isLead) {
     return decide('hold', 'higher_tranche');
@@ -230,6 +267,7 @@ type LadderDecision = OrderDecisionRes & { isBuy: boolean; price: number; volume
 /**
  * Cancels the smaller of two waiting buys at about the same price. `ladder` is the account's
  * decisions for one item and side. A buy that is moving away or fills in time is no duplicate.
+ * One already at the price stays before one that would be lowered to it.
  */
 export function cancelDuplicates<T extends LadderDecision>(
   ladder: readonly T[],
@@ -237,11 +275,13 @@ export function cancelDuplicates<T extends LadderDecision>(
 ): T[] {
   const kept: T[] = [];
   const waits = ({ isBuy, reason }: T) =>
-    isBuy && (reason === 'dip_catcher' || reason === 'near_top');
+    isBuy && (reason === 'dip_catcher' || reason === 'near_top' || reason === 'lower_to_dip');
+  const moves = ({ reason }: T) => Number(reason === 'lower_to_dip');
+  const priceAfterwards = (decision: T) => decision.target?.price ?? decision.price;
   const duplicates = new Set<T>();
   for (const decision of ladder.filter(waits).sort((a, b) =>
-    b.volumeRemain - a.volumeRemain || b.price - a.price)) {
-    if (kept.some((other) => isSamePrice(other.price, decision.price))) {
+    moves(a) - moves(b) || b.volumeRemain - a.volumeRemain || b.price - a.price)) {
+    if (kept.some((other) => isSamePrice(priceAfterwards(other), priceAfterwards(decision)))) {
       duplicates.add(decision);
     } else {
       kept.push(decision);
@@ -251,6 +291,9 @@ export function cancelDuplicates<T extends LadderDecision>(
     ...decision,
     action: 'cancel',
     reason: 'smaller_duplicate',
+    target: null,
+    fee: null,
+    replace: false,
     gain: cancelGain(decision.current!, decision.capital, returnPerDay),
   }));
 }
@@ -387,11 +430,22 @@ function goingRate(input: DecisionInput): number | null {
   return input.recentSellPrice ?? input.usualHigh;
 }
 
-/** What a bought unit should sell for: a lone high sell order does not count for more. */
-function resalePrice(input: DecisionInput): number | null {
+/** What a unit sells for now: a lone high sell order does not count for more. */
+function sellsForNow(input: DecisionInput): number | null {
   return input.bestSell === null
     ? null
     : Math.min(input.bestSell, goingRate(input) ?? input.bestSell);
+}
+
+/** What a bought unit should sell for later. The 30-day high lags a jump, so it is not lowered. */
+function resalePrice(input: DecisionInput): number | null {
+  const now = sellsForNow(input);
+  if (now === null || input.recentSellPrice === null) {
+    return now;
+  }
+  const rise = input.priceChange7 ?? 0;
+  const fall = FALL_AFTER_RISE.find(([atLeast]) => rise >= atLeast)?.[1] ?? 0;
+  return Math.min(now, input.recentSellPrice * (1 - fall));
 }
 
 function daysFor(units: number, flow: number): number | null {
@@ -436,13 +490,30 @@ function unitsAhead(input: DecisionInput, price: number, issued: string | null):
     .reduce((total, other) => total + other.volumeRemain, 0);
 }
 
-/** One step over each competing buy between the order and the top. */
+/** The highest price with a dip-catcher's margin, or null if the order is there already. */
+function dipPrice(input: DecisionInput, current: OrderOutlookRes): number | null {
+  const resale = resalePrice(input);
+  if (resale === null || input.rates === null || current.margin === null
+    || current.margin >= MIN_DIP_MARGIN) {
+    return null;
+  }
+  const value = input.price * input.volumeRemain;
+  const fee = repriceOption(input.rates, value, value).modifyFee / input.volumeRemain;
+  const price = input.price - (MIN_DIP_MARGIN - current.margin) * resale - fee;
+  return price < 0.01 ? null : priceBelow(price);
+}
+
+/** One step ahead of each competitor between the order and the top, the top itself excluded. */
 function pricesBelowTop(input: DecisionInput): number[] {
-  const best = input.competing[0]?.price ?? 0;
+  const { isBuy } = input;
+  const best = input.competing[0]?.price;
+  if (best === undefined) {
+    return [];
+  }
   const prices = input.competing
-    .filter((other) => other.price >= input.price)
-    .map((other) => priceAbove(other.price))
-    .filter((price) => price <= best);
+    .filter((other) => (isBuy ? other.price >= input.price : other.price <= input.price))
+    .map((other) => (isBuy ? priceAbove(other.price) : priceBelow(other.price)))
+    .filter((price) => (isBuy ? price <= best : price >= best));
   return [...new Set(prices)];
 }
 
@@ -466,8 +537,8 @@ function orderFlags(input: DecisionInput, current: OrderOutlookRes): OrderAction
     || current.daysToFill > HOLDING_DAYS[input.isBuy ? 'buy' : 'sell']) {
     flags.push('unlikely_to_fill');
   }
-  const resale = resalePrice(input);
-  if (resale !== null && input.usualHigh !== null && resale > input.usualHigh * SPIKE) {
+  const sellsFor = sellsForNow(input);
+  if (sellsFor !== null && input.usualHigh !== null && sellsFor > input.usualHigh * SPIKE) {
     flags.push('price_spiked');
   }
   if (input.isBuy) {

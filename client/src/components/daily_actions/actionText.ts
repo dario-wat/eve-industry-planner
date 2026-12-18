@@ -27,17 +27,19 @@ export function reasonText(action: DailyActionRes): string {
     case 'gap_behind':
       return `On top with the next order ${gap(action)} behind`;
     case 'better_below_top':
-      return 'The top does not pay; this price below it earns most';
+      return 'This price below the top earns more, with few enough units ahead to fill in time';
+    case 'lower_to_dip':
+      return 'Makes a dip-catcher instead of a cancel: traded this low in 30 days, with a good margin';
     case 'loses_money':
       return 'Would lose money at recent sell prices';
-    case 'falling_with_stock':
-      return 'Price is falling and you already hold stock';
     case 'margin_gone':
       return 'No margin left at the top price';
     case 'out_of_reach':
       return `${gap(action)} below the best, and no trade that low in 30 days`;
     case 'queue_too_long':
       return 'Traded this low, but more units are ahead than sell in its best day';
+    case 'thin_dip':
+      return `Waits for a dip, but would make only ${formatShare(action.current?.margin ?? 0)}`;
     case 'smaller_duplicate':
       return 'You have a larger buy order at about the same price';
     case 'on_top':

@@ -585,12 +585,13 @@ export type OrderActionReason =
   | 'outbid'
   | 'gap_behind'
   | 'better_below_top'
+  | 'lower_to_dip'
   // Cancel
   | 'loses_money'
-  | 'falling_with_stock'
   | 'margin_gone'
   | 'out_of_reach'
   | 'queue_too_long'
+  | 'thin_dip'
   | 'smaller_duplicate'
   // Hold
   | 'on_top'
@@ -643,7 +644,8 @@ export type OrderDecisionRes = {
   capital: number;
   /**
    * Expected ISK gained by taking the action: the change in profit, plus what the capital earns
-   * elsewhere in the time saved. What actions are ranked by. Null when the profit is unknown.
+   * elsewhere in the time saved. For a buy lowered instead of cancelled, the profit expected at
+   * its new price. What actions are ranked by. Null when the profit is unknown.
    */
   gain: number | null;
 };

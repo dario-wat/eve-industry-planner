@@ -42,6 +42,7 @@ import { currentOrder, leadOrder, priceAfter, rangePosition } from './openOrders
 
 /** For flow, long enough that a one-off dump does not look like steady trade. */
 const WINDOW_DAYS = 30;
+const RISE_DAYS = 7;
 /** Sell orders for less than this share of a day's sales say little about the price. */
 const THIN_SELL_SHARE = 0.05;
 const MODIFY_COOLDOWN_MS = 5 * 60_000;
@@ -70,6 +71,7 @@ type MarketData = {
   flows: Awaited<ReturnType<TradeFlowService['genFlows']>>;
   ranges: Map<number, PriceRange>;
   summaries: Map<number, MarketHistorySummary>;
+  weekSummaries: Map<number, MarketHistorySummary>;
   locationNames: Record<number, string | null>;
 };
 
@@ -161,6 +163,7 @@ export default class DailyActionsService {
       recentBuys,
       ranges,
       summaries,
+      weekSummaries,
       locationNames,
     ] = await Promise.all([
       this.tradeSettingsService.genxTradingStation(actorContext),
@@ -171,7 +174,8 @@ export default class DailyActionsService {
       this.tradeFlowService.genRecentSellPrices(typeIds),
       this.tradeFlowService.genRecentBuys(typeIds, WINDOW_DAYS),
       this.genPriceRanges(typeIds),
-      this.genSummaries(typeIds),
+      this.genSummaries(typeIds, WINDOW_DAYS),
+      this.genSummaries(typeIds, RISE_DAYS),
       this.locationNameService.genShortNames(
         actorContext,
         esiOrders.map(({ order }) => order.locationId),
@@ -199,6 +203,7 @@ export default class DailyActionsService {
       recentBuys,
       ranges,
       summaries,
+      weekSummaries,
       locationNames,
     };
     const ladders = chain(ownOrders)
@@ -306,7 +311,7 @@ export default class DailyActionsService {
         low30: lows.length === 0 ? null : Math.min(...lows),
         bestBuyDay: recentBuys?.bestDay ?? 0,
         usualHigh: summary?.median_high ?? null,
-        priceChange30: summary?.price_change ?? null,
+        priceChange7: market.weekSummaries.get(typeId)?.price_change ?? null,
       }, returnPerDay)
       : holdElsewhere(order.volumeRemain * (isBuy ? order.price : unitCost ?? order.price));
     const cooldownEnd = Date.parse(order.issued) + MODIFY_COOLDOWN_MS;
@@ -361,11 +366,12 @@ export default class DailyActionsService {
 
   private async genSummaries(
     typeIds: readonly number[],
+    windowDays: number,
   ): Promise<Map<number, MarketHistorySummary>> {
     const rows = await MarketHistorySummary.findAll({
       where: {
         region_id: THE_FORGE,
-        window_days: WINDOW_DAYS,
+        window_days: windowDays,
         type_id: { [Op.in]: [...typeIds] },
       },
     });

@@ -46,7 +46,7 @@ function buy(overrides: Partial<DecisionInput> = {}): DecisionInput {
     low30: null,
     bestBuyDay: 1000,
     usualHigh: 1_200_000,
-    priceChange30: 0,
+    priceChange7: 0,
     ...overrides,
   };
 }
@@ -102,11 +102,6 @@ test('at the same price only older orders are ahead', () => {
 
 test('a buy that would lose money is cancelled, even on top', () => {
   assertDecision(buy({ bestSell: 1_030_000 }), 'cancel', 'loses_money');
-});
-
-test('a buy on a falling item is cancelled only while stock is held', () => {
-  assertDecision(buy({ priceChange30: -0.2, heldUnits: 5 }), 'cancel', 'falling_with_stock');
-  assertDecision(buy({ priceChange30: -0.2 }), 'hold', 'on_top');
 });
 
 test('a deep buy is held if the item traded that low in the last 30 days, else cancelled', () => {
@@ -308,6 +303,38 @@ test('when the top does not pay, a buy moves to the price below it that earns mo
   assert.ok(decision.target!.margin! >= 0.01);
 });
 
+test('a buy stops below the top when the few units ahead cost less than outbidding them', () => {
+  const behind = { volumeRemain: 40, competing: [other(1_100_000, 5), other(1_010_000, 500)] };
+  const decision = assertDecision(buy(behind), 'reprice', 'better_below_top');
+  assert.equal(decision.target!.price, 1_011_000);
+  assert.equal(decision.target!.unitsAhead, 5);
+  assertDecision(
+    buy({ ...behind, competing: [other(1_100_000, 400), other(1_010_000, 500)] }),
+    'reprice',
+    'outbid',
+  );
+});
+
+test('a sell stops just under a wall when the few cheaper units sell before it', () => {
+  const behind = { volumeRemain: 30, competing: [other(1_100_000, 10), other(1_190_000, 400)] };
+  const decision = assertDecision(sell(behind), 'reprice', 'better_below_top');
+  assert.equal(decision.target!.price, 1_189_000);
+  assert.equal(decision.target!.unitsAhead, 10);
+  assertDecision(
+    sell({ ...behind, competing: [other(1_100_000, 400), other(1_190_000, 400)] }),
+    'reprice',
+    'outbid',
+  );
+});
+
+test('a buy that fills in time is not moved a little when the top gains too little', () => {
+  assertDecision(
+    buy({ volumeRemain: 40, competing: [other(1_100_000, 5), other(1_001_000, 20)] }),
+    'hold',
+    'fills_in_time',
+  );
+});
+
 test('a price below the top is not suggested when it still fills too late', () => {
   assertDecision(
     buy({
@@ -316,9 +343,62 @@ test('a price below the top is not suggested when it still fills too late', () =
       low30: 990_000,
       price: 1_001_000,
     }),
-    'hold',
-    'dip_catcher',
+    'cancel',
+    'margin_gone',
   );
+});
+
+test('a deep buy with under 10% margin does not catch dips', () => {
+  const deep = { competing: [other(1_100_000, 500)], isLead: false, low30: 990_000 };
+  assertDecision(buy({ ...deep, bestSell: 1_170_000 }), 'hold', 'dip_catcher');
+  assertDecision(buy({ ...deep, bestSell: 1_160_000 }), 'cancel', 'thin_dip');
+});
+
+test('a buy is lowered to a dip-catcher price instead of cancelled', () => {
+  const thin = {
+    volumeRemain: 40,
+    competing: [other(1_100_000, 500)],
+    isLead: false,
+    bestSell: 1_160_000,
+  };
+  const decision = assertDecision(buy({ ...thin, low30: 980_000 }), 'reprice', 'lower_to_dip');
+  assert.ok(decision.target!.price < 1_000_000 && decision.target!.price > 990_000);
+  assert.ok(decision.target!.margin! >= 0.1 && decision.target!.margin! < 0.102);
+  assert.ok(decision.gain! > 0);
+  // It never traded that low, or the queue is too long.
+  assertDecision(buy({ ...thin, low30: 999_000 }), 'cancel', 'thin_dip');
+  assertDecision(buy({ ...thin, low30: 980_000, bestBuyDay: 400 }), 'cancel', 'queue_too_long');
+});
+
+test('a buy is not lowered onto another waiting buy', () => {
+  const thin = {
+    competing: [other(1_100_000, 500)],
+    isLead: false,
+    bestSell: 1_160_000,
+    low30: 900_000,
+  };
+  const decided = (price: number, volumeRemain: number) => ({
+    ...decideOrder(buy({ ...thin, price, volumeRemain })), isBuy: true, price, volumeRemain,
+  });
+  const result = cancelDuplicates([decided(1_000_000, 40), decided(985_000, 20)], 0.005);
+  assert.deepEqual(result.map(({ reason }) => reason), ['smaller_duplicate', 'dip_catcher']);
+  assert.equal(result[0].target, null);
+  const both = cancelDuplicates([decided(1_000_000, 20), decided(1_010_000, 40)], 0.005);
+  assert.deepEqual(both.map(({ reason }) => reason), ['smaller_duplicate', 'lower_to_dip']);
+});
+
+test('after a jump in price a buy is expected to resell for less', () => {
+  const marginAfter = (priceChange7: number | null, overrides: Partial<DecisionInput> = {}) =>
+    decideOrder(buy({ recentSellPrice: 1_200_000, priceChange7, ...overrides })).current!.margin!;
+  const marginAt = (bestSell: number) => decideOrder(buy({ bestSell })).current!.margin!;
+  assert.equal(marginAfter(0.04), marginAt(1_200_000));
+  assert.ok(Math.abs(marginAfter(0.05) - marginAt(1_170_000)) < 1e-9);
+  assert.ok(Math.abs(marginAfter(0.1) - marginAt(1_116_000)) < 1e-9);
+  assert.equal(marginAfter(-0.2), marginAt(1_200_000));
+  // Sell orders that already came down further count as they are.
+  assert.equal(marginAfter(0.1, { bestSell: 1_100_000 }), marginAt(1_100_000));
+  // With few recent trades the resale price is the 30-day high, which the jump did not raise.
+  assert.equal(marginAfter(0.1, { recentSellPrice: null }), marginAt(1_200_000));
 });
 
 test('a sell priced well above recent sales is expected to fill more slowly', () => {
