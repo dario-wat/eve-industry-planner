@@ -126,6 +126,18 @@ test('a filled order takes no more trades, so a new order at the same price gets
   assert.deepEqual([...links], [[1, 100], [2, 101]]);
 });
 
+test('of two orders at the same price, the one issued first fills first', () => {
+  const fees = [
+    link({ orderId: 100, date: T2, volumeTotal: 10 }),
+    link({ journalId: 2, orderId: 101, date: T1, volumeTotal: 10 }),
+  ];
+  const links = linkTradesToOrders([
+    trade({ transactionId: 1, date: '2026-12-03T12:00:00Z', quantity: 10 }),
+    trade({ transactionId: 2, date: '2026-12-03T13:00:00Z', quantity: 4 }),
+  ], fees);
+  assert.deepEqual([...links], [[1, 101], [2, 100]]);
+});
+
 test('order fees are shared per unit and the unfilled share of a closed order is sunk', () => {
   const fees = [
     link({ orderId: 100, amount: 600 }),

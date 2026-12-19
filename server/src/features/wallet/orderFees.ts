@@ -105,8 +105,8 @@ export function linkFeesToOrders(
 /**
  * A fill happens at its order's price, and an order's price changes only by a modify, which pays a
  * fee. So a trade belongs to the character's order for the item and side whose price at the time
- * of the trade, from its fees, equals the trade's. Orders already filled are skipped. Trades with
- * no single match are left out.
+ * of the trade, from its fees, equals the trade's. Orders already filled are skipped. Of several
+ * at the same price the game fills the one issued first, and a modify resets that time.
  */
 export function linkTradesToOrders(
   trades: LinkTrade[],
@@ -133,19 +133,25 @@ export function linkTradesToOrders(
   const sorted = [...trades].sort((a, b) =>
     compare(a.date, b.date) || a.transactionId - b.transactionId);
   for (const trade of sorted) {
-    const candidates = (ordersBySide.get(sideKey(trade.characterId, trade.typeId, trade.isBuy))
-      ?? []).filter(orderId => {
+    let match: { orderId: number; issued: string } | null = null;
+    for (const orderId of ordersBySide.get(sideKey(trade.characterId, trade.typeId, trade.isBuy))
+      ?? []) {
       const order = orders.get(orderId)!;
-      const price = priceAt(order.prices, trade.date);
-      return price !== null
-        && Math.abs(price - trade.unitPrice) <= PRICE_TOLERANCE
-        && (filled.get(orderId) ?? 0) < order.volumeTotal;
-    });
-    if (candidates.length !== 1) {
+      const current = feeAt(order.prices, trade.date);
+      if (current === null
+        || Math.abs(current.price - trade.unitPrice) > PRICE_TOLERANCE
+        || (filled.get(orderId) ?? 0) >= order.volumeTotal) {
+        continue;
+      }
+      if (match === null || compare(current.date, match.issued) < 0) {
+        match = { orderId, issued: current.date };
+      }
+    }
+    if (match === null) {
       continue;
     }
-    tradeOrders.set(trade.transactionId, candidates[0]);
-    filled.set(candidates[0], (filled.get(candidates[0]) ?? 0) + trade.quantity);
+    tradeOrders.set(trade.transactionId, match.orderId);
+    filled.set(match.orderId, (filled.get(match.orderId) ?? 0) + trade.quantity);
   }
   return tradeOrders;
 }
@@ -213,15 +219,15 @@ function fitsFee(fee: number, value: number): boolean {
   return rate >= MIN_FEE_RATE && rate <= MAX_FEE_RATE;
 }
 
-function priceAt(prices: OrderFeeLink[], date: string): number | null {
-  let price: number | null = null;
+function feeAt(prices: OrderFeeLink[], date: string): OrderFeeLink | null {
+  let current: OrderFeeLink | null = null;
   for (const fee of prices) {
     if (compare(fee.date, date) > 0) {
       break;
     }
-    price = fee.price;
+    current = fee;
   }
-  return price;
+  return current;
 }
 
 function link(fee: FeeJournalRow, order: IssuedOrder): OrderFeeLink {
