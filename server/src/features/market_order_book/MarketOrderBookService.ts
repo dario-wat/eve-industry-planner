@@ -83,7 +83,7 @@ const TRADING_LADY = 1688205171;
 const WRITE_CHUNK = 1000;
 const READ_CHUNK = 50_000;
 
-const EVENT_RETENTION_DAYS = 30;
+const EVENT_RETENTION_DAYS = 90;
 const CLOSE_RETENTION_DAYS = 365;
 const TOP_CHANGE_RETENTION_DAYS = 90;
 /** Per run and table. A run adds far fewer, so this keeps up. */
