@@ -18,14 +18,16 @@ import Stat from 'components/util/Stat';
 import WorkspacePage, { WorkspaceFill } from 'components/util/WorkspacePage';
 import { smallGridSx } from 'components/util/dataGridStyles';
 import { dailyActionColumns } from './dailyActionColumns';
+import ScorecardView from './ScorecardView';
 
-type View = 'todo' | 'reprice' | 'cancel' | 'hold';
+type View = 'todo' | 'reprice' | 'cancel' | 'hold' | 'scorecard';
 
 const VIEWS: { view: View; label: string; actions: OrderAction[] }[] = [
   { view: 'todo', label: 'To do', actions: ['reprice', 'cancel'] },
   { view: 'reprice', label: 'Reprice', actions: ['reprice'] },
   { view: 'cancel', label: 'Cancel', actions: ['cancel'] },
   { view: 'hold', label: 'Hold', actions: ['hold'] },
+  { view: 'scorecard', label: 'Scorecard', actions: [] },
 ];
 const PAGE_SIZE = 100;
 
@@ -104,32 +106,36 @@ export default function DailyActionsPage() {
           <Tab
             key={v.view}
             value={v.view}
-            label={data ? `${v.label} (${formatNumber(inView(v.view).length)})` : v.label}
+            label={data && v.view !== 'scorecard'
+              ? `${v.label} (${formatNumber(inView(v.view).length)})`
+              : v.label}
             sx={{ textTransform: 'none' }}
           />
         ))}
       </Tabs>
-      <WorkspaceFill>
-        <DataGrid
-          key={view}
-          autoHeight={false}
-          loading={loading}
-          rows={inView(view)}
-          getRowId={row => row.orderId}
-          columns={columns}
-          columnVisibilityModel={{
-            characterName: showCharacter,
-            fee: view !== 'hold' && view !== 'cancel',
-            gain: view !== 'hold',
-          }}
-          initialState={{ pagination: { paginationModel: { pageSize: PAGE_SIZE } } }}
-          pageSizeOptions={[PAGE_SIZE]}
-          hideFooter={inView(view).length <= PAGE_SIZE}
-          disableRowSelectionOnClick
-          disableColumnMenu
-          sx={smallGridSx}
-        />
-      </WorkspaceFill>
+      {view === 'scorecard' ? <ScorecardView search={search} /> : (
+        <WorkspaceFill>
+          <DataGrid
+            key={view}
+            autoHeight={false}
+            loading={loading}
+            rows={inView(view)}
+            getRowId={row => row.orderId}
+            columns={columns}
+            columnVisibilityModel={{
+              characterName: showCharacter,
+              fee: view !== 'hold' && view !== 'cancel',
+              gain: view !== 'hold',
+            }}
+            initialState={{ pagination: { paginationModel: { pageSize: PAGE_SIZE } } }}
+            pageSizeOptions={[PAGE_SIZE]}
+            hideFooter={inView(view).length <= PAGE_SIZE}
+            disableRowSelectionOnClick
+            disableColumnMenu
+            sx={smallGridSx}
+          />
+        </WorkspaceFill>
+      )}
       <CopySnackbar open={copied} onClose={() => setCopied(false)} />
     </WorkspacePage>
   );

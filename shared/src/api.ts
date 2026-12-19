@@ -676,3 +676,80 @@ export type DailyActionsRes = {
   /** Characters whose orders or assets could not be read, so the list may be incomplete. */
   failedCharacters: string[];
 };
+
+/**
+ * What happened to an order in the day after the advice. `vanished` left the book without a
+ * known cause; `untracked` is an order the stored book does not cover.
+ */
+export type AdviceTakenRes =
+  | 'repriced'
+  | 'cancelled'
+  | 'filled'
+  | 'expired'
+  | 'vanished'
+  | 'unchanged'
+  | 'pending'
+  | 'untracked';
+
+/** One saved piece of advice, judged against what the order did afterwards. */
+export type ScoredAdviceRes = {
+  day: string;
+  decidedAt: string;
+  orderId: number;
+  characterId: number;
+  typeId: number;
+  name: string;
+  isBuy: boolean;
+  action: OrderAction;
+  reason: OrderActionReason;
+  price: number;
+  newPrice: number | null;
+  volumeRemain: number;
+  gain: number | null;
+  taken: AdviceTakenRes;
+  /** The price it was moved to, when it was repriced. */
+  takenPrice: number | null;
+  /** Whether the advice was followed. Null while unknown, or if the order filled or left first. */
+  followed: boolean | null;
+  /** Days to fill the advice expected for the price the order then had. Null when unknown. */
+  predictedDays: number | null;
+  /**
+   * Share of its units filled within 1, 3 and 7 days of the advice, or of the reprice that
+   * followed it. Null until known, or when the order was moved or vanished before then.
+   */
+  filled1: number | null;
+  filled3: number | null;
+  filled7: number | null;
+  daysToFull: number | null;
+  /** Whether it filled within the predicted days. Null until known. */
+  onTime: boolean | null;
+  /** For a cancel: whether others traded at the order's price within 7 days. Null until known. */
+  priceReached: boolean | null;
+};
+
+export type ScorecardRowRes = {
+  action: OrderAction;
+  reason: OrderActionReason;
+  advice: number;
+  /** Followed among the advice whose outcome is known. */
+  followed: number;
+  followedKnown: number;
+  /** Mean share of units filled within 7 days, where the advice was followed and where not. */
+  filled7Followed: number | null;
+  filled7Ignored: number | null;
+  onTime: number;
+  onTimeKnown: number;
+  priceReached: number;
+  priceReachedKnown: number;
+  medianPredictedDays: number | null;
+};
+
+export type DailyActionScorecardRes = {
+  /** First day of advice covered. */
+  from: string;
+  /** Book events are known up to here. */
+  dataUntil: string | null;
+  summary: ScorecardRowRes[];
+  /** Newest first. */
+  advice: ScoredAdviceRes[];
+};
