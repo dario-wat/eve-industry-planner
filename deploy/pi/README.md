@@ -89,7 +89,7 @@ systemd user timers run the jobs through `run-job.sh`. No sudo is needed; it rel
 | `eip-trade-reconcile` | classify yesterday's vanished orders against its history | daily, 12:30 |
 | `eip-daily-actions` | save the day's order actions per account | daily, 12:45 |
 | `eip-sde` | download and load a new SDE release, if there is one; the server reloads it within 15 minutes | daily, 13:00 |
-| `eip-wallet-sync` | wallet journal and transactions per logged-in character | hourly, :30 |
+| `eip-wallet-sync` | wallet journal and transactions per logged-in character, then ties new broker fees to their orders | hourly, :30 |
 | `eip-net-worth` | net worth per logged-in character | daily, 15:00 |
 
 The history, trade reconcile, daily actions, SDE, wallet sync and net worth timers catch up on a missed run after downtime. A job never overlaps itself: systemd skips a tick while the previous run is still going.

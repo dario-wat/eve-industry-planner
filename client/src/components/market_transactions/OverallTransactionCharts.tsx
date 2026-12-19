@@ -8,7 +8,7 @@ import { eachDayOfInterval, format, startOfDay } from 'date-fns';
 import { formatIsk } from 'common/format';
 import EChart from 'components/util/EChart';
 import ChartPanel from './ChartPanel';
-import { FEE_LABELS, Transaction } from './transactionAggregate';
+import { FEE_LABELS, SunkFee, Transaction } from './transactionAggregate';
 
 // Same plot box on both charts so a date sits at the same horizontal position.
 const GRID = { left: 72, right: 72, top: 36, bottom: 28 };
@@ -24,12 +24,13 @@ type Series = {
 export default function OverallTransactionCharts(props: {
   transactions: Transaction[];
   journalFees: TransactionsPageRes['fees'];
+  sunkFees: SunkFee[];
   searching: boolean;
   startDate: Date | null;
   endDate: Date | null;
 }) {
   const theme = useTheme();
-  const { transactions, journalFees, searching, startDate, endDate } = props;
+  const { transactions, journalFees, sunkFees, searching, startDate, endDate } = props;
 
   const days = useMemo(
     () => dayKeys(transactions, journalFees, startDate, endDate),
@@ -39,7 +40,13 @@ export default function OverallTransactionCharts(props: {
   const tradingOption = useMemo(() => {
     const sales = sumByDay(transactions.filter(t => !t.isBuy), t => t.quantity * t.unitPrice);
     const purchases = sumByDay(transactions.filter(t => t.isBuy), t => t.quantity * t.unitPrice);
-    const netProfit = sumByDay(transactions.filter(t => t.profit !== null), t => t.profit ?? 0);
+    const netProfit = sumByDay(
+      [
+        ...transactions.filter(t => t.profit !== null).map(t => ({ ...t, amount: t.profit ?? 0 })),
+        ...sunkFees.map(f => ({ ...f, amount: -f.amount })),
+      ],
+      row => row.amount,
+    );
     return chartOption(theme, days, [
       { name: 'Sales', kind: 'bar', color: theme.palette.success.main, data: valuesFor(days, sales) },
       {
@@ -55,7 +62,7 @@ export default function OverallTransactionCharts(props: {
         data: valuesFor(days, netProfit),
       },
     ]);
-  }, [theme, days, transactions]);
+  }, [theme, days, transactions, sunkFees]);
 
   const feesOption = useMemo(() => {
     const series: Series[] = searching
@@ -72,7 +79,13 @@ export default function OverallTransactionCharts(props: {
           kind: 'bar',
           stack: 'fees',
           color: theme.palette.error.main,
-          data: valuesFor(days, sumByDay(transactions, t => t.brokerFee)),
+          data: valuesFor(days, sumByDay(
+            [
+              ...transactions.map(t => ({ date: t.date, amount: t.brokerFee })),
+              ...sunkFees,
+            ],
+            row => row.amount,
+          )),
         },
       ]
       : ([
@@ -87,7 +100,7 @@ export default function OverallTransactionCharts(props: {
         data: valuesFor(days, sumByDay(journalFees.filter(f => f.type === type), f => f.amount)),
       }));
     return chartOption(theme, days, series);
-  }, [theme, days, transactions, journalFees, searching]);
+  }, [theme, days, transactions, journalFees, sunkFees, searching]);
 
   if (days.length === 0) {
     return (

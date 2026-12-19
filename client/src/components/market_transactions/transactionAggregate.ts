@@ -2,6 +2,7 @@ import { TransactionsPageRes, TradeFeeType } from '@internal/shared';
 import { groupBy } from 'underscore';
 
 export type Transaction = TransactionsPageRes['transactions'][number];
+export type SunkFee = TransactionsPageRes['sunkFees'][number];
 
 export type ItemAggregate = {
   typeId: number;
@@ -45,8 +46,13 @@ const value = (t: Transaction) => t.quantity * t.unitPrice;
 const total = <T>(rows: T[], amount: (row: T) => number) =>
   rows.reduce((sum, row) => sum + amount(row), 0);
 
-export function aggregateByItem(transactions: Transaction[]): ItemAggregate[] {
+export function aggregateByItem(transactions: Transaction[], sunkFees: SunkFee[]): ItemAggregate[] {
+  const sunkByType = new Map<number, number>();
+  for (const fee of sunkFees) {
+    sunkByType.set(fee.typeId, (sunkByType.get(fee.typeId) ?? 0) + fee.amount);
+  }
   return Object.values(groupBy(transactions, 'typeId')).map(rows => {
+    const sunk = sunkByType.get(rows[0].typeId) ?? 0;
     const buys = rows.filter(t => t.isBuy);
     const sells = rows.filter(t => !t.isBuy);
     const bought = total(buys, t => t.quantity);
@@ -56,7 +62,9 @@ export function aggregateByItem(transactions: Transaction[]): ItemAggregate[] {
     const avgBuy = bought > 0 ? buyValue / bought : null;
     const netQuantity = bought - sold;
     const costedSales = sells.filter(t => t.profit !== null);
-    const netProfit = costedSales.length > 0 ? total(costedSales, t => t.profit ?? 0) : null;
+    const netProfit = costedSales.length > 0 || sunk > 0
+      ? total(costedSales, t => t.profit ?? 0) - sunk
+      : null;
     const matched = total(sells, t => t.matchedQuantity);
     const matchedSales = total(sells, t => t.matchedQuantity * t.unitPrice);
     return {
@@ -69,7 +77,7 @@ export function aggregateByItem(transactions: Transaction[]): ItemAggregate[] {
       avgBuy,
       avgSell: sold > 0 ? sellValue / sold : null,
       avgCost: matched > 0 ? total(sells, t => t.matchedCost) / matched : null,
-      fees: total(rows, t => t.salesTax + t.brokerFee),
+      fees: total(rows, t => t.salesTax + t.brokerFee) + sunk,
       heldValue: netQuantity > 0 && avgBuy !== null ? netQuantity * avgBuy : null,
       netProfit,
       margin: netProfit !== null && matchedSales > 0 ? netProfit / matchedSales : null,
@@ -80,12 +88,17 @@ export function aggregateByItem(transactions: Transaction[]): ItemAggregate[] {
 export function transactionTotals(
   transactions: Transaction[],
   journalFees: TransactionsPageRes['fees'],
+  sunkFees: SunkFee[],
   searching: boolean,
 ): TransactionTotals {
+  const sunk = total(sunkFees, f => f.amount);
   const feesByType: TransactionTotals['feesByType'] = searching
     ? [
       { type: 'transaction_tax' as const, amount: total(transactions, t => t.salesTax) },
-      { type: 'broker_and_structure' as const, amount: total(transactions, t => t.brokerFee) },
+      {
+        type: 'broker_and_structure' as const,
+        amount: total(transactions, t => t.brokerFee) + sunk,
+      },
     ]
     : (['brokers_fee', 'market_provider_tax', 'transaction_tax'] as const).map(type => ({
       type,
@@ -98,6 +111,6 @@ export function transactionTotals(
     fees: total(feesByType, f => f.amount),
     feesByType,
     feesEstimated: searching,
-    netProfit: total(transactions, t => t.profit ?? 0),
+    netProfit: total(transactions, t => t.profit ?? 0) - sunk,
   };
 }

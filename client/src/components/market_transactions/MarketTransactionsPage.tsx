@@ -61,10 +61,18 @@ export default function MarketTransactionsPage() {
     || t.name?.toLowerCase().includes(search)
     || (t.locationName?.toLowerCase().includes(search) ?? false)
   ), [data, search]);
-  const items = useMemo(() => aggregateByItem(transactions), [transactions]);
+  const sunkFees = useMemo(() => (data?.sunkFees ?? []).filter(f =>
+    search === ''
+    || f.name?.toLowerCase().includes(search)
+    || (f.locationName?.toLowerCase().includes(search) ?? false)
+  ), [data, search]);
+  const items = useMemo(
+    () => aggregateByItem(transactions, sunkFees),
+    [transactions, sunkFees],
+  );
   const totals = useMemo(
-    () => transactionTotals(transactions, data?.fees ?? [], search !== ''),
-    [transactions, data, search],
+    () => transactionTotals(transactions, data?.fees ?? [], sunkFees, search !== ''),
+    [transactions, data, sunkFees, search],
   );
 
   const quickRange = endDate !== null
@@ -166,6 +174,7 @@ export default function MarketTransactionsPage() {
                     <OverallTransactionCharts
                       transactions={transactions}
                       journalFees={data.fees}
+                      sunkFees={sunkFees}
                       searching={search !== ''}
                       startDate={startDate}
                       endDate={endDate}
@@ -198,8 +207,8 @@ function Totals({ totals }: { totals: TransactionTotals }) {
           ))}
           {totals.feesEstimated && (
             <div>
-              Shares for the matching items. ESI does not tie broker fees or structure tax to an
-              item, so they are spread over all trades by ISK value.
+              Fees of the matching items: of their orders, where a fee could be tied to its
+              order, and otherwise a share of the month's other fees by ISK traded.
             </div>
           )}
         </>}
@@ -210,8 +219,8 @@ function Totals({ totals }: { totals: TransactionTotals }) {
         color={profitColor(totals.netProfit)}
         tooltip={
           'Sales minus fees and the cost of the oldest earlier purchases, from all stored ' +
-          'history. Units with no recorded purchase (built, looted, bought before the history) ' +
-          'are left out.'
+          'history, minus the fees of order units that never filled. Units with no recorded ' +
+          'purchase (built, looted, bought before the history) are left out.'
         }
       />
     </Box>

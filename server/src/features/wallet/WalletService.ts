@@ -3,7 +3,7 @@ import {
   TransactionsPageRes,
   WalletTransactionsRes,
 } from '@internal/shared';
-import { col, fn, literal, Op, WhereOptions } from 'sequelize';
+import { col, fn, Op, WhereOptions } from 'sequelize';
 import ActorContext from '../../core/actor_context/ActorContext';
 import { Service } from 'typedi';
 import EveSdeData from '../../core/sde/EveSdeData';
@@ -17,6 +17,15 @@ import {
   TRADE_FEE_TYPES,
 } from './transactionFees';
 import { CostTrade, FifoResult, fifoMatch } from './costBasis';
+import { MarketOrderOpen } from '../market_order_book/MarketOrderOpen';
+import { OrderFee } from './OrderFee';
+import {
+  LinkTrade,
+  linkTradesToOrders,
+  OrderFeeLink,
+  orderFeeShares,
+  SunkOrderFee,
+} from './orderFees';
 import { WalletJournalEntry } from './WalletJournalEntry';
 import { WalletTransaction } from './WalletTransaction';
 
@@ -49,19 +58,22 @@ export default class WalletService {
     const characterIds = (await actorContext.genLoggedInLinkedCharacters())
       .map(character => character.characterId);
     if (characterIds.length === 0) {
-      return { transactions: [], fees: [] };
+      return { transactions: [], fees: [], sunkFees: [] };
     }
     const dateWhere = dateRangeWhere(range);
-    const [transactions, journal, feesByMonth, tradedByMonth, { saleCosts }] = await Promise.all([
+    const [transactions, journal, tradeFees] = await Promise.all([
       this.genTransactions(actorContext, dateWhere),
       WalletJournalEntry.findAll({
         where: { ...dateWhere, characterId: characterIds, ref_type: TRADE_FEE_TYPES },
       }),
-      genMonthlyBrokerFees(characterIds),
-      genMonthlyTraded(characterIds),
-      this.genFifo(characterIds),
+      genTradeFees(characterIds),
     ]);
-    const brokerFee = brokerFeeRates(feesByMonth, tradedByMonth);
+    const { saleCosts } = fifoFromTradeFees(tradeFees);
+    const sunk = tradeFees.sunk.filter(fee => inRange(fee.date, range));
+    const sunkLocationNames = await this.stationService.genAllStationNames(
+      actorContext,
+      sunk.map(fee => fee.locationId),
+    );
 
     const fees = journal.map(entry => ({
       characterId: entry.characterId,
@@ -76,7 +88,8 @@ export default class WalletService {
       value: t.quantity * t.unitPrice,
     }));
     const taxes = salesTaxes(feeTrades, fees.filter(fee => fee.type === 'transaction_tax'));
-    const brokerFees = feeTrades.map(brokerFee);
+    const brokerFees = transactions.map(([_characterId, t]) =>
+      tradeFees.brokerFees.get(Number(t.transactionId)) ?? 0);
 
     return {
       transactions: transactions.map(([_characterId, t], i) => {
@@ -97,6 +110,13 @@ export default class WalletService {
         };
       }),
       fees: fees.map(({ date, type, amount }) => ({ date, type, amount })),
+      sunkFees: sunk.map(fee => ({
+        date: fee.date,
+        typeId: fee.typeId,
+        name: this.sdeData.types[fee.typeId]?.name,
+        locationName: sunkLocationNames[fee.locationId] ?? null,
+        amount: fee.amount,
+      })),
     };
   }
 
@@ -105,16 +125,7 @@ export default class WalletService {
    * stock bought before a range is sold in it, also across breaks in trading.
    */
   public async genFifo(characterIds: number[]): Promise<FifoResult> {
-    const [feesByMonth, tradedByMonth, history] = await Promise.all([
-      genMonthlyBrokerFees(characterIds),
-      genMonthlyTraded(characterIds),
-      genTradeHistory(characterIds),
-    ]);
-    const brokerFee = brokerFeeRates(feesByMonth, tradedByMonth);
-    return fifoMatch(history.map((trade): CostTrade => ({
-      ...trade,
-      brokerFee: brokerFee({ ...trade, value: trade.quantity * trade.unitPrice }),
-    })));
+    return fifoFromTradeFees(await genTradeFees(characterIds));
   }
 
   private async genTransactions(
@@ -173,24 +184,95 @@ async function genMonthlyBrokerFees(characterIds: number[]): Promise<Map<string,
   return new Map(rows.map(row => [monthKey(row.characterId, row.month), -Number(row.total)]));
 }
 
-async function genMonthlyTraded(characterIds: number[]): Promise<Map<string, number>> {
-  const rows = await WalletTransaction.findAll({
-    attributes: [
-      'characterId',
-      [fn('LEFT', col('date'), 7), 'month'],
-      [fn('SUM', literal('quantity * unit_price')), 'total'],
-    ],
-    where: { characterId: characterIds, is_personal: true },
-    group: ['characterId', 'month'],
+type TradeFees = {
+  history: LinkTrade[];
+  /** Per transaction ID. */
+  brokerFees: Map<number, number>;
+  sunk: SunkOrderFee[];
+};
+
+/**
+ * Broker fees and structure tax per trade over all history. A fee tied to its order goes to that
+ * order's fills by units, and the unfilled units' share is sunk once the order is gone. The
+ * remaining fees of each character's month are spread over that month's trades with no order by
+ * value.
+ */
+async function genTradeFees(characterIds: number[]): Promise<TradeFees> {
+  const [feesByMonth, history, orderFees] = await Promise.all([
+    genMonthlyBrokerFees(characterIds),
+    genTradeHistory(characterIds),
+    genOrderFees(characterIds),
+  ]);
+  const tradeOrders = linkTradesToOrders(history, orderFees);
+  const openOrderIds = await genOpenOrderIds([...new Set(orderFees.map(fee => fee.orderId))]);
+  const { tradeFees, sunk } = orderFeeShares(orderFees, history, tradeOrders, openOrderIds);
+
+  const unlinkedFees = new Map(feesByMonth);
+  for (const fee of orderFees) {
+    const key = monthKey(fee.characterId, fee.date);
+    unlinkedFees.set(key, Math.max((unlinkedFees.get(key) ?? 0) - fee.amount, 0));
+  }
+  const unlinkedTraded = new Map<string, number>();
+  for (const trade of history.filter(t => !tradeOrders.has(t.transactionId))) {
+    const key = monthKey(trade.characterId, trade.date);
+    unlinkedTraded.set(key, (unlinkedTraded.get(key) ?? 0) + trade.quantity * trade.unitPrice);
+  }
+  const spread = brokerFeeRates(unlinkedFees, unlinkedTraded);
+
+  return {
+    history,
+    brokerFees: new Map(history.map(trade => [
+      trade.transactionId,
+      tradeFees.get(trade.transactionId)
+        ?? (tradeOrders.has(trade.transactionId)
+          ? 0
+          : spread({ ...trade, value: trade.quantity * trade.unitPrice })),
+    ])),
+    sunk,
+  };
+}
+
+function fifoFromTradeFees({ history, brokerFees }: TradeFees): FifoResult {
+  return fifoMatch(history.map((trade): CostTrade => ({
+    ...trade,
+    brokerFee: brokerFees.get(trade.transactionId) ?? 0,
+  })));
+}
+
+async function genOrderFees(characterIds: number[]): Promise<OrderFeeLink[]> {
+  const rows = await OrderFee.findAll({ where: { character_id: characterIds }, raw: true });
+  return rows.map(row => ({
+    journalId: Number(row.journal_id),
+    characterId: Number(row.character_id),
+    date: row.date,
+    orderId: Number(row.order_id),
+    typeId: Number(row.type_id),
+    isBuy: Boolean(row.is_buy),
+    locationId: Number(row.location_id),
+    price: Number(row.price),
+    volumeTotal: Number(row.volume_total),
+    amount: Number(row.amount),
+  }));
+}
+
+async function genOpenOrderIds(orderIds: number[]): Promise<Set<number>> {
+  if (orderIds.length === 0) {
+    return new Set();
+  }
+  const rows = await MarketOrderOpen.findAll({
+    attributes: ['order_id'],
+    where: { order_id: orderIds },
     raw: true,
-  }) as unknown as MonthlyTotalRow[];
-  return new Map(rows.map(row => [monthKey(row.characterId, row.month), Number(row.total)]));
+  });
+  return new Set(rows.map(row => Number(row.order_id)));
+}
+
+function inRange(date: string, range: DateRange): boolean {
+  return (range.from === null || date >= range.from) && (range.to === null || date < range.to);
 }
 
 /** Every personal trade of the characters, lean, for cost basis. */
-async function genTradeHistory(
-  characterIds: number[],
-): Promise<(Omit<CostTrade, 'brokerFee'> & { characterId: number })[]> {
+async function genTradeHistory(characterIds: number[]): Promise<LinkTrade[]> {
   const rows = await WalletTransaction.findAll({
     attributes: [
       'transaction_id', 'characterId', 'type_id', 'date', 'is_buy', 'quantity', 'unit_price',

@@ -68,16 +68,17 @@ const columns: GridColDef<ItemAggregate>[] = [
   }),
   numberColumn('fees', 'Fees', formatIsk, {
     description:
-      'Sales tax on this item\'s sales, plus its share of broker fees and structure tax by ISK '
-      + 'traded. ESI does not tie those two to an item.',
+      'Sales tax on this item\'s sales, plus broker fees and structure tax: of its orders where '
+      + 'a fee could be tied to its order, including units that never filled, and otherwise a '
+      + 'share of the month\'s other fees by ISK traded.',
   }),
   numberColumn('netProfit', 'Net profit', formatIsk, {
     width: 100,
     signed: true,
     description:
       'Sales minus fees and the cost of the oldest earlier purchases, including ones before this '
-      + 'range. Units sold without an earlier purchase (loot, built items) are left out; empty '
-      + 'when none were matched.',
+      + 'range, minus the fees of its order units that never filled. Units sold without an '
+      + 'earlier purchase (loot, built items) are left out; empty when none were matched.',
   }),
   numberColumn('margin', 'Margin', formatShare, {
     width: 75,

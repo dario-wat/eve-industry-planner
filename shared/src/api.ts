@@ -133,8 +133,9 @@ export type TransactionsPageRes = {
     /** Sales tax booked in the same second as this sale; 0 for buys. */
     salesTax: number;
     /**
-     * This trade's share of its character's broker fees and structure tax in the same month, by
-     * ISK traded. ESI does not link those fees to an order or item.
+     * Broker fees and structure tax. When the trade is tied to its order, the order's fees per
+     * unit times the units traded. Otherwise a share by ISK traded of its character's fees in the
+     * same month that are not tied to an order.
      */
     brokerFee: number;
     /**
@@ -150,6 +151,17 @@ export type TransactionsPageRes = {
   })[];
   /** Fee journal entries in the range, amounts positive. */
   fees: { date: string; amount: number; type: TradeFeeType }[];
+  /**
+   * Per order no longer open, the fees of its units that never filled, dated at its last fee.
+   * Only orders with fees tied to them, so none before late Nov 2026.
+   */
+  sunkFees: {
+    date: string;
+    typeId: number;
+    name: string | undefined;
+    locationName: string | null;
+    amount: number;
+  }[];
 };
 
 /**

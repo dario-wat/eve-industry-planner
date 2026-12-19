@@ -38,6 +38,7 @@ import { tradeSettingsAssocsDefine } from '../features/trade_settings/TradeSetti
 import { dailyActionModelDefine } from '../features/daily_actions/DailyAction';
 import { jobRunModelDefine } from '../core/job/JobRun';
 import { netWorthDailyModelDefine } from '../features/net_worth/NetWorthDaily';
+import { orderFeeModelDefine } from '../features/wallet/OrderFee';
 
 export function initDatabaseSequelize(): Sequelize {
   const useSsl = process.env.DATABASE_SSL === '1';
@@ -88,6 +89,7 @@ export function initDatabase(): void {
   materialStationModelDefine(sequelize);
   walletTransactionModelDefine(sequelize);
   walletJournalEntryModelDefine(sequelize);
+  orderFeeModelDefine(sequelize);
   industryJobModelDefine(sequelize);
   marketHistoryDailyModelDefine(sequelize);
   marketHistorySummaryModelDefine(sequelize);
